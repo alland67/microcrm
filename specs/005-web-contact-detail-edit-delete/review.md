@@ -243,3 +243,46 @@
 **Notes:**
 - Security: no new input paths. The id comes from the API response and is encoded into the path, and the notice is React-escaped text.
 - No extra behavior beyond AC-052/AC-053, and no new dependency.
+
+## T-08: 2026-12-07: APPROVE
+
+**Scope reviewed:** the uncommitted working tree on `feat/005-web-contact-detail-edit-delete` against 8877931. New: `web/src/features/todos/` (`todoText.ts`, `useTodos.ts`, `TodoItem.tsx`, `ContactTodosSection.tsx`, `ContactTodosSection.module.css`, `todoText.test.ts`, `ContactTodosSection.test.tsx`). Modified: `web/src/features/contacts/ContactDetailPage.tsx` (+4 lines), `ContactDetailPage.test.tsx` (1 line), and tasks.md (`[~]`). `.vscode/` is still untracked and is not part of this task.
+
+**Checks:** `FRONTEND_TEST_CMD` passes, 378/378 (19 files). I reran the two affected files 6 more times: 21/21 every time. Web lint (oxlint) passes, `TYPECHECK_CMD` (`tsc -b`) passes, and Prettier `--check` on the changed files is clean. No backend files changed, so I didn't rerun the backend suite (the orchestrator is running the full `TEST_CMD`/`LINT_CMD`).
+
+**Owner-approved test edit (2026-12-07, this session), recorded for FINAL as an addition to the allowed test edits:** in `ContactDetailPage.test.tsx`, the test `keeps an id that needs encoding encoded in the request path [AC-002]` (T-05, spec 005) changes its filter from `r.url.pathname.startsWith('/api/contacts/')` to `r.url.pathname === '/api/contacts/a%3Fb'`. The reason: the to-dos GET that AC-012 requires, `/api/contacts/a%3Fb/todos`, also matched the old prefix. `git diff` shows that one line and nothing else in the file. **Strength:** it is still a real test. If the id were sent unencoded, the request would go to pathname `/api/contacts/a` with search `?b`. If it were double-encoded, it would go to `/api/contacts/a%253Fb`. Either way nothing matches the filter, so `toHaveLength(1)` fails. A duplicate GET of the encoded contact is still caught. The `toBe('/api/contacts/a%3Fb')` assertion after it is now redundant, but it does no harm. The only thing the old filter caught that the new one doesn't is an extra GET to a *different* `/api/contacts/...` path, and AC-002 doesn't need that.
+
+**Production change vs. plan:**
+- `useContactTodos(contactId, { enabled })` matches the plan's signature. It uses `todoKeys.byContact(id)` = `['todos', 'contact', id]` and `todoKeys.all` = `['todos']`, passes TanStack's `signal`, and requests `/api/contacts/${encodeURIComponent(id)}/todos?page=1&pageSize=100`. There is no `status` param, and `CONTACT_TODOS_PAGE_SIZE = 100` is exported as the plan says.
+- The page calls `useContactTodos(id, { enabled: contact.data !== undefined })` before the early returns, which the Rules of Hooks require. That also matches "enabled once the contact has loaded". Keeping `todos` at page level is what T-09 page rule 1 (`isNotFound(contact.error) || isNotFound(todos.error)` → `ContactNotFound`) needs, so this design supports T-09 without restructuring.
+- **`contactId` left out of `ContactTodosSection` props (point 3):** acceptable. Nothing in T-08 uses it, and a prop that nothing reads would be dead code. The plan's prop list is the end state. T-11 (`AddTodoForm`/`useCreateTodo`) and T-13 (`TodoItem`'s `useSetTodoDone(contactId)`) will add it when they first need it. This is not a finding. When T-11 adds it, the reviewer should check that it's the route `id` (the same one the hooks use), not `contact.data.id`.
+- **Due date is never passed to `Date`:** `dueText` is `` `Due ${dueDate}` `` or `null`, and `grep` finds no `Date` anywhere in `features/todos/`. The comment cites ADR-0007.
+- **`TodoItem`:** a `<label>` wraps the checkbox and the title, so the checkbox is named by the title only (the test's exact-name `getByRole` confirms this). The due text is a sibling `<span>`. `checked={todo.isDone}` is `readOnly` with no `onChange`, so React keeps the controlled value. Done items get `styles.done` (line-through and opacity on the label). This is by inspection only, because tests run with `css: false`.
+- `aria-label="To-dos"` on the `<ul>` is in the plan's UI table, so it isn't a test-only attribute. `todoCountText` follows the plan's rule exactly.
+
+**AC-019 time-zone guard (point 2).** The inline `declare const process: { env: Record<string, string | undefined> }` is acceptable. It is local to one test file, typecheck passes, and it avoids adding `@types/node`, which would need a plan/ADR entry. If a second test file needs it, move it to `web/src/test/`. **Is the guard meaningful?** I checked by mutating a scratch copy of `web/` (the repo was not touched; this machine's zone is EST):
+- `dueText` using `new Date(dueDate)` and local getters (`getFullYear/getMonth/getDate`) fails the AC-013 test and the **Pago_Pago** case.
+- `dueText` using `new Date(y, m - 1, d).toISOString().slice(0, 10)` fails **only the Kiritimati case**. AC-013 and Pago_Pago pass. So the east-of-UTC row catches a shift that no other test catches here.
+- A `toLocaleDateString()` version fails AC-013 already, because of the format.
+- A plain `node` probe confirms that a runtime `process.env.TZ` change takes effect on the main thread of a process. It does **not** take effect inside a `worker_threads` worker. Under `--pool=threads`, the Kiritimati case could no longer tell zones apart: it failed for both mutations here only because EST is west of UTC, and in a UTC environment the second mutation would pass. Vitest's default pool (`forks`, child processes) makes the guard work, and `vite.config.ts` sets no pool. Vitest's own output now suggests `pool: 'vmThreads'` for speed, and following that advice would quietly make the guard meaningless. See Nit 2.
+
+**Request shape (point 4):** the AC-012 test filters by exact pathname, checks there is exactly one GET, and checks `page=1`, `pageSize=100` and `has('status') === false`. The contact id here is a GUID, so encoding of the to-dos path isn't tested (Nit 3).
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-012 | `shows a To-dos heading and sends one to-dos GET with page=1, pageSize=100 and no status [AC-012]` | yes, see Nit 1 on when it counts |
+| AC-013 | `lists to-dos in the order returned with checkboxes named by title and due text [AC-013]`; `todoText.test.ts` `dueText` x2 | yes. The order (Zebra, Send invoice, Call back) is not alphabetical, so a sort would fail. Checked state is tested both ways. `Due` is present and absent per item |
+| AC-014 | `shows 3 to-dos…`, `shows 1 to-do…`, `shows Showing 2 of 150 to-dos.…` (also asserts no `2 to-dos`); `todoCountText` table (3/3, 1/1, 0/0, 100/150) | yes |
+| AC-019 | `shows the due date strings unchanged under TZ %s [AC-019]` x2 | yes. Mutation-checked above (under the default forks pool) |
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Nit | test-writer | web/src/features/todos/ContactTodosSection.test.tsx:22-25 | The test counts to-dos GETs right after the `To-dos` heading appears. The heading renders before the to-dos query is even enabled, so the count runs early. It passed in 7 runs, but it depends on the GET having started by then. It also can't see a second GET sent after the first response. | Wait for the outcome first, e.g. `await screen.findByText('1 to-do')` (or the list), then count the GETs. |
+| 2 | Nit | test-writer | web/src/features/todos/ContactTodosSection.test.tsx:91-96 / web/vite.config.ts | The AC-019 guard works only because Vitest runs files in child processes (default `forks`). Under `threads`/`vmThreads`, a runtime `TZ` change does nothing, and the Kiritimati row stops telling zones apart. Vitest's output now suggests `vmThreads`. | Add a short comment at the `it.each` saying it needs the forks pool. Optionally assert the zone took effect: `new Date(Date.UTC(2026, 2, 1)).getUTCDate() !== new Date(Date.UTC(2026, 2, 1)).getDate()` fits Pago_Pago; or check `Intl.DateTimeFormat().resolvedOptions().timeZone === zone`. The documenter should include this in the conventions TZ-technique entry. |
+| 3 | Nit | test-writer | web/src/features/todos/useTodos.ts:22 | `encodeURIComponent(contactId)` in the to-dos path has no test. The edited AC-002 test uses id `a%3Fb` but filters out the to-dos GET. Same kind of gap as T-06/T-07 Nit. | Optional: in the AC-002 test, also assert that a GET to `/api/contacts/a%3Fb/todos` was recorded. That would need another owner-approved edit, so defer it with the earlier encoding Nits. |
+
+**Notes:**
+- Security: no new input paths. To-do titles and due strings render as React-escaped text, and the contact id is encoded into the request path.
+- No behavior beyond the four ACs and no new dependency. Loading, empty and error states for the section are left to T-09 as planned. For now the section shows only the heading until data arrives.

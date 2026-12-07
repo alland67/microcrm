@@ -1,0 +1,21 @@
+.list {
+  list-style: none;
+  padding: 0;
+}
+
+.list li {
+  margin: 0.25rem 0;
+}
+
+.count {
+  margin: 0.5rem 0;
+}
+
+.due {
+  margin-left: 0.5rem;
+}
+
+.done label {
+  text-decoration: line-through;
+  opacity: 0.7;
+}

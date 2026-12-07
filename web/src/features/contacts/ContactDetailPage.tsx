@@ -5,11 +5,14 @@ import { ContactNotFound } from './ContactNotFound'
 import { contactDisplayName } from './contactName'
 import { ContactDetails } from './ContactDetails'
 import { useContact } from './useContacts'
+import { ContactTodosSection } from '../todos/ContactTodosSection'
+import { useContactTodos } from '../todos/useTodos'
 import styles from './ContactDetailPage.module.css'
 
 export function ContactDetailPage() {
   const { id = '' } = useParams()
   const contact = useContact(id)
+  const todos = useContactTodos(id, { enabled: contact.data !== undefined })
 
   if (isNotFound(contact.error)) return <ContactNotFound />
   if (contact.isFetching && (!contact.data || contact.isError)) {
@@ -37,6 +40,7 @@ export function ContactDetailPage() {
       <ContactDetails contact={contact.data} />
       <Link to={`/contacts/${encodeURIComponent(id)}/edit`}>Edit</Link>
       <button type="button">Delete contact</button>
+      <ContactTodosSection todos={todos} />
     </>
   )
 }

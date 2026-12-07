@@ -140,7 +140,7 @@ describe('ContactDetailPage', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'Ada Lovelace' })
     const gets = requests.filter(
-      (r) => r.method === 'GET' && r.url.pathname.startsWith('/api/contacts/'),
+      (r) => r.method === 'GET' && r.url.pathname === '/api/contacts/a%3Fb',
     )
     expect(gets).toHaveLength(1)
     expect(gets[0].url.pathname).toBe('/api/contacts/a%3Fb')

@@ -128,7 +128,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `C/NewContactPage.tsx`
   - **Done when:** the ACs pass; spec 004 AC-047 (Cancel → `/contacts`) tests still pass. The suite, lint, typecheck, and build are green.
 
-- [ ] T-08: Contact's to-dos: request, items, count, due dates
+- [x] T-08: Contact's to-dos: request, items, count, due dates — done 2026-12-07: features/todos (todoText, useTodos, ContactTodosSection, TodoItem); one GET page=1 pageSize=100; TZ guards (forks pool asserted); owner-approved exact-path filter in the T-05 AC-002 test; review APPROVE, nits 1–2 applied (nit 3 encoding test deferred)
   - **ACs:** AC-012, AC-013, AC-014, AC-019
   - **Depends on:** T-04
   - **Tests (test-writer):**
