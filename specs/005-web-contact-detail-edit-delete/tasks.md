@@ -46,7 +46,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `api/client.ts`
   - **Done when:** the tests pass with the plan's signatures; the suite, lint, typecheck, and build are green.
 
-- [ ] T-02: App-wide query retry policy
+- [x] T-02: App-wide query retry policy — done 2026-12-07: lib/queryClient.ts (shouldRetryQuery, createQueryClient), main.tsx uses it; 15 tests; review APPROVE, should-fix applied (explicit 10 s timeouts on real-time tests)
   - **ACs:** AC-061
   - **Depends on:** T-01
   - **Tests (test-writer):** `lib/queryClient.test.tsx` (new):

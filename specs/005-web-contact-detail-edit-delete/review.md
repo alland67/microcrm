@@ -31,3 +31,34 @@
 - TDD discipline: the work is uncommitted, so I can't confirm from history that RED came before GREEN. The mutation results show that the new tests do demand the new code: removing the 204 branch, the PUT method, the PUT Content-Type, or `isNotFound`'s status check each fails at least one test. Rely on the orchestrator's RED evidence for the ordering.
 - Security: there's no new input surface. The `/api/` path guard still applies to PUT and DELETE. Error messages stay fixed per status (NFR-005 test at :359). Callers own `encodeURIComponent` for `{id}` (plan), and later tasks need to check it.
 - Carry-forward: T-17/T-20/T-12 should tag their page tests with the AC they actually exercise. AC-044 has no client-level tag here, and that's fine because T-17 owns it.
+
+## T-02: 2026-12-07: APPROVE
+
+**Scope reviewed:** uncommitted working tree on `feat/005-web-contact-detail-edit-delete` against 80a203d: `web/src/lib/queryClient.ts` (new), `web/src/lib/queryClient.test.tsx` (new), `web/src/main.tsx`, and the tasks.md status `[~]`. No dependency changes. `.vscode/` is untracked and not part of this task.
+
+**Checks:** `FRONTEND_TEST_CMD` pass, 328/328 (14 files; `queryClient.test.tsx` has 15, file wall time about 8.3 s) · web lint (oxlint) pass · `TYPECHECK_CMD` pass · web build pass · `prettier --check` clean on the three files. The backend is untouched; the orchestrator reported 649/649 and I didn't rerun it.
+
+**Plan conformance:** matches plan "Retry policy" exactly: `MAX_QUERY_RETRIES = 1`, `shouldRetryQuery` returns false for an `ApiError` with 400 <= status <= 499 and `failureCount < 1` otherwise (5xx, `status: null`, non-`ApiError` errors). `createQueryClient()` sets only `queries.retry`; mutations keep TanStack's default and `retryDelay` stays default. `main.tsx` uses `createQueryClient()`. `renderWithProviders` still defaults to `retry: false` (unchanged). No per-query `retry` override exists anywhere in `web/src` that would bypass the app-wide policy. Nothing beyond AC-061.
+
+**Coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-061 (4xx: no retry, error state after one attempt) | unit table 400/404/409/422/499; component 404 and 400 with a 1.5 s settle, one GET | yes |
+| AC-061 (other failures: at most one retry, then error state) | unit table 500/502/null/TypeError/Error at counts 0 and 1; component all-500 → alert, then two GETs after a 2.5 s settle | yes |
+| AC-061 (applies to the running app's configuration) | `createQueryClient` identity check on `queries.retry`, `mutations.retry` undefined; component tests render `<App />` with `createQueryClient()` | yes (`main.tsx` wiring is by inspection; it's a one-line diff) |
+
+**Mutation (scratch copy, 4 mutants):** all killed. `failureCount < 2` → 6 fail (5 unit + all-500). Factory with an inline predicate that retries twice → 2 fail (identity + all-500). Factory with an inline but correct predicate → 1 fail (identity). Factory with `retry: false` → 3 fail, **including the 500-then-200 test**.
+
+**On the 500-then-200 test not going red against `new QueryClient()`:** acceptable, not a test gap. TanStack's default (retry 3) also satisfies "retries a 5xx and shows the table when it succeeds", so no test of that behavior can fail against it. The test is a positive control for the "do retry 5xx" half of AC-061: it fails against `retry: false` and against any predicate that refuses 5xx (mutant above). The "at most once" half is pinned by the all-500 test (fails against default retry 3 and against `n < 2`). Together the pair pins "exactly one retry on 5xx". The constitution's RED also held at file level: the test file couldn't import `createQueryClient` before T-02.
+
+**Timing and flakiness:** the settles are sized correctly. The 1.5 s settle on 404/400 covers TanStack's 1 s first-retry delay, so a wrongly retried 4xx is seen. The 2.5 s settle after the all-500 alert covers the 2 s delay before a hypothetical second retry. In the passing case no further request can occur, so a slow machine can't produce a false failure from the settles themselves. A slow machine could only make a regression pass (a late extra request), which is a weaker-detection risk, not a flake. The `findBy… { timeout: 3000 }` gives 2 s headroom over the 1 s retry. Cost: about 7.7 s of real time in one file; files run in parallel, so the full suite went to about 9 s wall. Acceptable for one file; don't repeat this pattern in other files (see finding 1 and the carry-forward).
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Should-fix | test-writer | web/src/lib/queryClient.test.tsx:84-95 | `retries at most once when every attempt answers 500` measured 3524 ms against Vitest's default 5000 ms `testTimeout` (no override in `vite.config.ts`). That's 1.5 s headroom; a loaded CI runner that slows the render or the 1 s retry could time the test out while the behavior is correct. The 404/400 tests (about 1.6 s) are fine. | Pass an explicit per-test timeout, e.g. `it('…', async () => { … }, 10_000)`. No assertion or settle change. |
+| 2 | Nit | test-writer | web/src/lib/queryClient.test.tsx:48 | The `mutations.retry` undefined check only proves the factory doesn't set it; it isn't a behavioral check that mutations don't retry. It matches the task's listed test exactly, and mutation retry isn't part of AC-061's text, so no change is required. | None needed. |
+
+**Notes:**
+- Security: no new input surface; the retry predicate reads only `status`. No logging.
+- Carry-forward: later tasks should keep using `renderWithProviders`' default `retry: false` client. Only this file should render with `createQueryClient()`, so the 1 s retry delay isn't paid elsewhere in the suite.
