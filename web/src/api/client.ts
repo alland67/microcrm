@@ -51,6 +51,22 @@ export function apiPost<TResponse>(
   return request<TResponse>('POST', path, body, options)
 }
 
+export function apiPut<TResponse>(
+  path: string,
+  body: unknown,
+  options?: RequestOptions,
+): Promise<TResponse> {
+  return request<TResponse>('PUT', path, body, options)
+}
+
+export function apiDelete(path: string, options?: RequestOptions): Promise<void> {
+  return request<void>('DELETE', path, undefined, options)
+}
+
+export function isNotFound(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 404
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -92,7 +108,7 @@ async function toApiError(response: Response): Promise<ApiError> {
 }
 
 async function request<T>(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body: unknown,
   options?: RequestOptions,
@@ -103,7 +119,7 @@ async function request<T>(
 
   const headers: Record<string, string> = { Accept: 'application/json' }
   const init: RequestInit = { method, headers, signal: options?.signal }
-  if (method === 'POST') {
+  if (method === 'POST' || method === 'PUT') {
     headers['Content-Type'] = 'application/json'
     init.body = JSON.stringify(body)
   }
@@ -118,6 +134,11 @@ async function request<T>(
 
   if (!response.ok) {
     throw await toApiError(response)
+  }
+
+  // A 204 has no body: resolve without reading it.
+  if (response.status === 204) {
+    return undefined as T
   }
 
   try {

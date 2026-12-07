@@ -31,7 +31,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
 
 ---
 
-- [ ] T-01: API client: PUT, DELETE, empty 204, `isNotFound`
+- [x] T-01: API client: PUT, DELETE, empty 204, `isNotFound` — done 2026-12-07: apiPut, apiDelete, 204 → undefined, isNotFound; 12 client tests; review APPROVE, should-fix applied (AC retags); nits deferred (non-ApiError 404 row, `undefined as T` on 204 POST/PUT)
   - **ACs:** foundation for AC-008, AC-018, AC-035, AC-040, AC-044, AC-057, AC-058, AC-059; NFR-003, NFR-005
   - **Depends on:** none
   - **Tests (test-writer):** `api/client.test.ts` (extended):
