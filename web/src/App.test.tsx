@@ -77,4 +77,16 @@ describe('App shell and routes', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
     expect(screen.queryByText(/Get started/i)).not.toBeInTheDocument()
   })
+
+  it.each(['/contacts', '/contacts/new', '/nope'])(
+    'has an empty Notifications region outside main from the first render on %s [AC-004]',
+    (route) => {
+      renderWithProviders(<App />, { route })
+
+      // synchronous: getBy, no await, so it is present before any data loads
+      const region = screen.getByRole('status', { name: 'Notifications' })
+      expect(region).toBeEmptyDOMElement()
+      expect(screen.getByRole('main')).not.toContainElement(region)
+    },
+  )
 })

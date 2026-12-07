@@ -1,7 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { useEffect } from 'react'
-import { useNavigate } from 'react-router'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { App } from '../../App'
 import { deferred } from '../../test/deferred'
@@ -337,55 +335,6 @@ describe('Create contact page: the list is fetched again after a create', () => 
     expect(screen.getByText(/Babbage/)).toBeInTheDocument()
     expect(listGets(requests)).toHaveLength(2)
   })
-})
-
-/** Navigates to /contacts carrying arbitrary history state, which `route` cannot express. */
-function GoToListWithState({ state }: { state: unknown }) {
-  const navigate = useNavigate()
-  useEffect(() => {
-    navigate('/contacts', { state, replace: true })
-  }, [navigate, state])
-  return null
-}
-
-describe('Contacts list: the confirmation state is read defensively', () => {
-  it('shows the confirmation for well-formed state (proves the harness) [AC-045]', async () => {
-    renderAt(
-      '/contacts',
-      <>
-        <GoToListWithState state={{ createdContactName: 'Ada Lovelace' }} />
-        <App />
-      </>,
-    )
-
-    expect(await screen.findByText('Contact "Ada Lovelace" created.')).toBeInTheDocument()
-  })
-
-  it.each([
-    ['a string', 'Contact created'],
-    ['a number', 42],
-    ['null', null],
-    ['an empty object', {}],
-    ['an array', ['Ada']],
-    ['a non-string name', { createdContactName: 5 }],
-    ['a null name', { createdContactName: null }],
-    ['an object name', { createdContactName: { first: 'Ada' } }],
-  ])(
-    'shows no confirmation and still renders the list for %s as state [AC-045]',
-    async (_label, state) => {
-      renderAt(
-        '/contacts',
-        <>
-          <GoToListWithState state={state} />
-          <App />
-        </>,
-      )
-
-      expect(await screen.findByText('No contacts yet.', { exact: false })).toBeInTheDocument()
-      expect(screen.getByRole('heading', { level: 1, name: 'Contacts' })).toBeInTheDocument()
-      expect(screen.queryByText(/created\./)).not.toBeInTheDocument()
-    },
-  )
 })
 
 const LAST_LONG = 'Must be 100 characters or fewer.'

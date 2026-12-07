@@ -59,7 +59,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `lib/queryClient.ts`, `main.tsx`
   - **Done when:** the tests pass; `main.tsx` uses `createQueryClient()`; `renderWithProviders` still defaults to `retry: false`. The suite, lint, typecheck, and build are green.
 
-- [ ] T-03: Notifications region in the shell; notices travel in history state
+- [x] T-03: Notifications region in the shell; notices travel in history state — done 2026-12-07: Notifications region in AppLayout, lib/notice.ts, create notice via history state; spec 004 Q7 narrowing + moved state table; review APPROVE (nits deferred: pre-click notice assert, unused renderAt ui param, re-announce test)
   - **ACs:** AC-004, AC-005 (create notice still lands on the list until T-07)
   - **Depends on:** T-01
   - **Tests (test-writer):**

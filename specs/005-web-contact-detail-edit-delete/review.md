@@ -62,3 +62,37 @@
 **Notes:**
 - Security: no new input surface; the retry predicate reads only `status`. No logging.
 - Carry-forward: later tasks should keep using `renderWithProviders`' default `retry: false` client. Only this file should render with `createQueryClient()`, so the 1 s retry delay isn't paid elsewhere in the suite.
+
+## T-03: 2026-12-07: APPROVE
+
+**Scope reviewed:** uncommitted working tree on `feat/005-web-contact-detail-edit-delete` against c95e9de: new `web/src/lib/notice.ts`, `notice.test.ts`, `web/src/components/AppLayout.test.tsx`, `web/src/features/contacts/contactNotices.ts`; modified `AppLayout.tsx` (+ `.module.css`), `ContactsPage.tsx`, `NewContactPage.tsx`, `App.test.tsx`, `ContactsPage.test.tsx`, `ContactsPage.search.test.tsx`, `NewContactPage.test.tsx`, `test/renderWithProviders.tsx` (+ test), tasks.md `[~]`. `.vscode/` is untracked and not part of this task.
+
+**Checks:** `FRONTEND_TEST_CMD` pass, 349/349 (16 files) · web lint (oxlint) pass · `dotnet format --verify-no-changes` pass · `TYPECHECK_CMD` pass · web build pass. No `.skip`/`.only`/`.todo` in web tests. Backend untouched; orchestrator reported 649/649, not rerun.
+
+**Spec 004 test edits (constitution §2 check):** the diff of the spec 004 test files contains only the owner-approved edits.
+- Plan item 1 (Q7): `ContactsPage.test.tsx` HEAD lines 160 and 173, `ContactsPage.search.test.tsx` HEAD lines 396 and 453: `screen.queryByRole('status')` → `within(screen.getByRole('main')).queryByRole('status')`. Nothing else in those tests changed. They keep their strength: the only `status` inside `main` on the list page is `Loading contacts…`.
+- Plan item 2: `ContactsPage.test.tsx` HEAD lines 148, 211, 253 and `ContactsPage.search.test.tsx` HEAD line 183: `findByRole('status')` scoped to `main`, `toHaveTextContent('Loading contacts…')` unchanged (prettier rewrapped onto three lines).
+- Plan item 3: `NewContactPage.test.tsx` lost exactly `GoToListWithState`, the `shows the confirmation for well-formed state (proves the harness) [AC-045]` test, and the `%s as state [AC-045]` table, plus the `useEffect`/`useNavigate` imports only they used. The rewritten table in `AppLayout.test.tsx:20-38` has the same eight states with the key renamed `createdContactName` → `notice` (a string `'Contact created'`, `42`, `null`, `{}`, `['Ada']`, `{ notice: 5 }`, `{ notice: null }`, `{ notice: { first: 'Ada' } }`) plus `{ notice: '' }`. It asserts the list still renders (same two assertions as before) and the region is empty, which is stronger than the old `queryByText(/created\./)`. The well-formed test now asserts the notice is inside the region and not inside `main` (stronger than the old page-wide `findByText`).
+- The remaining spec 004 AC-045/AC-046 tests (`returns to /contacts …`, `names a first-name-only …`, `shows no confirmation on the list before any create`, `stays on the create page …`, the second-GET test, and the AC-044 retry test at :791) are untouched and pass; `findConfirmation`'s `closest('[role="status"]')` is now satisfied by the region, as tasks.md anticipated. They are rewritten in T-07.
+
+**Plan conformance:** `AppLayout.tsx:17-19` renders one `<div role="status" aria-label="Notifications">` between `<header>` and `<main>`, present on every render, with `{notice !== null && <p key={location.key}>…</p>}`. `readNotice` reads `useLocation().state` through a type guard and accepts only a non-empty string `notice` (plan "Notices" signature). `ContactsPage.tsx` no longer reads location state; `readCreatedContactName` and its status paragraph are gone, and the only remaining `role="status"` in it is the `Loading contacts…` indicator. `NewContactPage.tsx` navigates with `noticeState(createdNotice(name))` to `/contacts` (AC-052's destination change is T-07, as tasks.md says). `renderWithProviders` gains `routeState`, used as the initial entry's state via `parsePath`; without it the entry stays a bare string, so existing tests are unaffected (pinned by `has null state when no routeState is given`). `ContactsPage.module.css` `.message` is still used. Nothing beyond AC-004/AC-005; `useNoticeHere` is correctly deferred to the to-do task.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-004 (region present from first render, empty, on every page) | `App.test.tsx` `has an empty Notifications region outside main from the first render on %s` (`/contacts`, `/contacts/new`, `/nope`; synchronous `getByRole`) | yes. Detail route row is T-04 |
+| AC-004 (notice placed inside the region) | `AppLayout.test.tsx` `shows a well-formed notice in the Notifications region`; `NewContactPage.test.tsx` `findConfirmation` (end-to-end create → region) | yes |
+| AC-004 (malformed state shows nothing, page still renders) | `AppLayout.test.tsx` `leaves the region empty … %s as state` (9 rows); `notice.test.ts` `returns null for %s` (10 rows), `returns the text`, round-trip | yes |
+| AC-005 (navigating away clears the notice) | `AppLayout.test.tsx` `clears the notice when the New contact link is followed`, `clears the notice when the Contacts nav link is followed from another page` | yes (see Nit 1) |
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Nit | test-writer | web/src/components/AppLayout.test.tsx:40-54 | `clears the notice when the New contact link is followed [AC-005]` never asserts the notice was shown before the click, so on its own it would pass vacuously if the notice were never rendered. The sibling test (:56) and the AC-004 test do assert presence first, so the suite as a whole is not weakened. | Optional: `expect(within(region()).getByText(NOTICE)).toBeInTheDocument()` before the click. |
+| 2 | Nit | test-writer | web/src/features/contacts/NewContactPage.test.tsx:244 | `renderAt(route, ui = <App />)`: the `ui` parameter was only used by the removed `GoToListWithState` tests and is now dead. | Optional: drop the parameter (can ride along with the T-07 rewrite). |
+| 3 | Nit | test-writer | web/src/components/AppLayout.tsx:18 | The `key={location.key}` re-announcement of an identical repeated notice isn't pinned by a test (the plan assigns it to the owner's NFR-008 screen-reader check), and "between header and main" is checked only as "not inside main". Both are correct by inspection. | None required. If cheap, T-12 (to-do-added notice, the realistic repeat case) could assert that the `<p>` node is replaced on a second identical notice. |
+
+**Notes:**
+- Security: history state is untrusted input; `readNotice` validates it and React escapes the text. No logging, no new dependency.
+- TDD order: uncommitted work, so ordering relies on the orchestrator's RED evidence. The new tests do demand the code: without the region, `App.test.tsx` and all of `AppLayout.test.tsx` fail; without the `''` check, the `{ notice: '' }` rows fail.
+- Carry-forward: T-04 adds the detail-route row to the App region test; T-07 rewrites the remaining AC-045/AC-046 tests and should keep `findConfirmation` scoped to the region (`within(screen.getByRole('status', { name: 'Notifications' }))`) rather than `closest('[role="status"]')`, which the loading indicator could also satisfy on other pages.
