@@ -1,5 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { PagedResponse, Todo } from '../../api/types'
+import { ErrorAlert } from '../../components/ErrorAlert'
 import { TodoItem } from './TodoItem'
 import { todoCountText } from './todoText'
 import styles from './ContactTodosSection.module.css'
@@ -7,20 +8,37 @@ import styles from './ContactTodosSection.module.css'
 type ContactTodosSectionProps = { todos: UseQueryResult<PagedResponse<Todo>, Error> }
 
 export function ContactTodosSection({ todos }: ContactTodosSectionProps) {
-  const page = todos.data
   return (
     <section>
       <h2>To-dos</h2>
-      {page && (
-        <>
-          <p className={styles.count}>{todoCountText(page.items.length, page.totalCount)}</p>
-          <ul aria-label="To-dos" className={styles.list}>
-            {page.items.map((todo) => (
-              <TodoItem key={todo.id} todo={todo} />
-            ))}
-          </ul>
-        </>
-      )}
+      <TodosBody todos={todos} />
     </section>
+  )
+}
+
+function TodosBody({ todos }: ContactTodosSectionProps) {
+  const page = todos.data
+  if (todos.isFetching && (!page || todos.isError)) return <p role="status">Loading to-dos…</p>
+  if (todos.isError) {
+    return (
+      <ErrorAlert>
+        <p>Couldn't load to-dos.</p>
+        <button type="button" onClick={() => void todos.refetch()}>
+          Try again
+        </button>
+      </ErrorAlert>
+    )
+  }
+  if (!page) return null
+  if (page.items.length === 0) return <p>No to-dos for this contact yet.</p>
+  return (
+    <>
+      <p className={styles.count}>{todoCountText(page.items.length, page.totalCount)}</p>
+      <ul aria-label="To-dos" className={styles.list}>
+        {page.items.map((todo) => (
+          <TodoItem key={todo.id} todo={todo} />
+        ))}
+      </ul>
+    </>
   )
 }

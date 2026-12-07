@@ -2,3 +2,4 @@
 - [Test-driven aria attributes](feedback_test_driven_aria.md) — flag aria-label added only so getByRole name queries work (term role has no name from content)
 - [Render rule predicates](feedback_render_rule_predicates.md) — check page if-chains against plan rules literally; refetch-fails-with-data often untested
 - [TZ guard needs forks pool](project_tz_guard_pool.md) — runtime process.env.TZ only works in Vitest forks pool; scratch-copy mutation recipe
+- [TanStack pending reset](feedback_tanstack_pending_reset.md) — no-data refetch clears error: `|| isError` clauses untested, 404 screens flicker

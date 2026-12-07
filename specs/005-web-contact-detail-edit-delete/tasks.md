@@ -141,7 +141,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `T/useTodos.ts` (`todoKeys`, `useContactTodos`), `T/ContactTodosSection.tsx` (+ `.module.css`), `T/TodoItem.tsx`, `T/todoText.ts`, `C/ContactDetailPage.tsx`
   - **Done when:** the ACs pass; the due date string is never passed to `Date`; the checkbox has no `onChange` yet (`readOnly`), and done items have the done style. The suite, lint, typecheck, and build are green.
 
-- [ ] T-09: Contact's to-dos: loading, empty, error with Try again, contact gone
+- [x] T-09: Contact's to-dos: loading, empty, error with Try again, contact gone — done 2026-12-07: to-dos loading/error (isError)/empty/items order, page rule 1 incl. to-dos 404; 8 tests; review APPROVE, should-fix 1 applied (Try-again-after-failed-refetch test, mutants verified killed); should-fix 2 (focus/reconnect refetch after a 404 re-shows the deleted contact) logged by the owner for a fix task before FINAL
   - **ACs:** AC-015, AC-016, AC-017, AC-018
   - **Depends on:** T-08, T-05
   - **Tests (test-writer):** `T/ContactTodosSection.test.tsx` (extended):

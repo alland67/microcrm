@@ -14,7 +14,7 @@ export function ContactDetailPage() {
   const contact = useContact(id)
   const todos = useContactTodos(id, { enabled: contact.data !== undefined })
 
-  if (isNotFound(contact.error)) return <ContactNotFound />
+  if (isNotFound(contact.error) || isNotFound(todos.error)) return <ContactNotFound />
   if (contact.isFetching && (!contact.data || contact.isError)) {
     return (
       <p role="status" className={styles.message}>

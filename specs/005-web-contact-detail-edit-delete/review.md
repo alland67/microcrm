@@ -286,3 +286,50 @@
 **Notes:**
 - Security: no new input paths. To-do titles and due strings render as React-escaped text, and the contact id is encoded into the request path.
 - No behavior beyond the four ACs and no new dependency. Loading, empty and error states for the section are left to T-09 as planned. For now the section shows only the heading until data arrives.
+
+## T-09: 2026-12-07: APPROVE
+
+**Scope reviewed:** the uncommitted working tree on `feat/005-web-contact-detail-edit-delete` against da0e3f8: `web/src/features/todos/ContactTodosSection.tsx` (new internal `TodosBody`), `web/src/features/contacts/ContactDetailPage.tsx` (1 line, page rule 1), `web/src/features/todos/ContactTodosSection.test.tsx` (+7 tests; the only removed line is the `@testing-library/react` import, which gained `act`), and tasks.md (`[~]`). `.vscode/` is still untracked and is not part of this task.
+
+**Checks:** `FRONTEND_TEST_CMD` passes, 385/385 (19 files). Web lint (oxlint) passes, `TYPECHECK_CMD` passes, and Prettier `--check` on the three changed files is clean. No backend files changed, so I didn't rerun the backend suite (the orchestrator is running the full `TEST_CMD`/`LINT_CMD`).
+
+**Rendering order vs. plan:** page rule 1 now reads exactly `isNotFound(contact.error) || isNotFound(todos.error)`, and it comes before the loading check. The section follows the plan's to-dos rules in order: 1 loading `todos.isFetching && (!todos.data || todos.isError)`, 2 `todos.isError` → `ErrorAlert` `Couldn't load to-dos.` + `Try again` → `refetch()`, 3 empty → text only, then the count and list. The extra `if (!page) return null` handles the paused (offline) or idle state without a false alert or loading message, the same way the page does. The error branch uses `isError`, not `!data`, so the T-05 problem doesn't come back. The new loaded-then-refetch-fails test pins this, and mutating the branch to `!page` fails it.
+
+**Orchestrator's points:**
+- **Background refetch of a loaded list:** `isFetching` is true, `data` is set and `isError` is false, so the items stay and "Loading to-dos…" doesn't flash.
+- **Real-app retry (T-02, 5xx and network retried once, 4xx final):**
+  - First load: TanStack keeps `status: 'pending'` during the retry, so "Loading to-dos…" stays until the final failure, then the alert shows.
+  - Loaded list whose refetch fails: the items stay during the retry, then the alert replaces them.
+  - 404: not retried, so Contact not found shows on the first response.
+  - The tests' `retry: false` reaches the same end states. Only the retry window is skipped, and nothing behaves differently there.
+- **To-dos 404 on first load:** the contact shows with "Loading to-dos…" until the 404 arrives (AC-015 requires that), then Contact not found replaces it. The to-dos alert never shows, because rule 1 runs before the section renders. **After** that, see Should-fix 2.
+- **Exactly one `status` in `main` while the GET is held:** `within(main).getByRole('status')` would throw if a second one were present, and the contact's own status is gone by then. Covered by the AC-015 test and the Try again test.
+- **Empty state:** renders only the text. The test asserts there is no `To-dos` list, no `N to-do(s)` or `Showing` text, no loading and no alert.
+
+**Mutation checks** (scratch copy of `web/` with `node_modules` symlinked, deleted afterwards; the repo was not touched):
+| Mutation | Result |
+|---|---|
+| Loading predicate → `!page` | 3 AC-017 tests fail |
+| Error branch → `if (!page)` | refetch-fails test fails |
+| Drop `isNotFound(todos.error)` | (by inspection) AC-018 test would get the alert, not the heading |
+| Loading predicate → `isFetching && !page` (drop `\|\| isError`) | **all 14 pass**, see Should-fix 1 |
+| Loading predicate → `isPending` | **all 14 pass**, same gap |
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-015 | `shows Loading to-dos… as a status in main while the to-dos GET is held, with the contact still shown [AC-015]`; loading half of `repeats the to-dos GET on Try again… [AC-017]` | yes for a first load and for Try again after a first-load failure. The Try again case after a loaded list failed is not covered (Should-fix 1) |
+| AC-016 | `shows No to-dos for this contact yet. with no list and no count for an empty page [AC-016]` | yes |
+| AC-017 | `shows the to-dos alert with Try again and keeps the contact after %s [AC-017]` (500, network); `repeats the to-dos GET on Try again, shows loading while held, then the items [AC-017]` (exactly 2 GETs); `shows the to-dos alert in place of a loaded list when a refetch fails [AC-017]` | yes |
+| AC-018 | `shows Contact not found, and nothing of the contact, when the to-dos GET is a 404 [AC-018]` | yes for the settled state (Should-fix 2 covers a later refetch) |
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Should-fix | test-writer | web/src/features/todos/ContactTodosSection.test.tsx (after the refetch-fails test) | No test needs the `\|\| todos.isError` half of loading rule 1. TanStack v5 resets a query with no data to `pending` with `error: null` when it refetches, so in every tested Try again the `!data` half already holds. The clause matters only when a list loaded, a refetch failed, and the user clicks Try again: `data` is still set and `isError` stays true while fetching. Without the clause, the alert and Try again stay on screen during the request, which goes against AC-015. Both mutations above survive. The code is correct, so this is only a guard. | Extend the refetch-fails test, or add one: after the alert, hold the next GET with `deferred()`, click Try again, then assert `within(main).getByRole('status')` has `Loading to-dos…`, there's no `alert`, and the list is gone. Release the GET and assert the items return. |
+| 2 | Should-fix | implementer (possibly planner) | web/src/features/contacts/ContactDetailPage.tsx:17 / web/src/features/todos/useTodos.ts | Once a to-dos 404 has shown Contact not found, any later refetch of the to-dos query brings the deleted contact back on screen until a 404 arrives again. The query has no data, so TanStack resets it to `pending`/`error: null`, and `isNotFound(todos.error)` turns false. The contact query still holds data, so the page renders the deleted contact's heading, details, Edit, Delete and "Loading to-dos…". `refetchOnWindowFocus`/`refetchOnReconnect` trigger that refetch, because a query without data is always stale. **Probe** (scratch test: to-dos 404 → not found → `refetchQueries(['todos'])` with the second 404 held): the `Ada Lovelace` heading and "Loading to-dos…" are present and `Contact not found` is absent while the request is held. The flash usually ends quickly, because the contact's own focus refetch also 404s and then `contact.error` holds. It still briefly breaks AC-018 and the plan's intent for rule 1 ("a to-dos 404 replaces a loaded contact"). The contact-404 path does the same thing (a "Loading contact…" flash), but it shows no stale details. Not Blocking: the code follows plan rule 1 literally, and the settled state is correct. | Options: (a) `useContactTodos` sets `refetchOnWindowFocus`/`refetchOnReconnect` to `(q) => !isNotFound(q.state.error)`, plus the same for `useContact`. That doesn't cover explicit invalidations such as T-11's add-success invalidate, but the page will be gone by then. (b) Remove the contact queries when a 404 is seen. Either is a small plan amendment, so the orchestrator should decide whether to fix it now or log it for FINAL. A test would `refetchQueries` the to-dos key after not found, hold the 404, and assert the contact heading stays absent. |
+
+**Notes:**
+- Security: no new input paths. The alert copy is fixed text with no server detail.
+- No behavior beyond the four ACs, and no new dependency. `role="alert"` still comes only from `ErrorAlert`.
+- Nit (not listed above): the `Loading to-dos…` `<p>` has no class, while the page's `Loading contact…` uses `styles.message`. That's fine unless NFR-008's visual check objects.

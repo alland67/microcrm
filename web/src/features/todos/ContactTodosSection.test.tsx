@@ -1,9 +1,11 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { App } from '../../App'
 import { serveContact } from '../../test/msw/contactHandlers'
+import { deferred } from '../../test/deferred'
 import { aContact, aTodo, todosPage } from '../../test/msw/fixtures'
+import { problemJson } from '../../test/msw/problems'
 import { recordRequests } from '../../test/msw/requests'
 import { server } from '../../test/msw/server'
 import { renderWithProviders } from '../../test/renderWithProviders'
@@ -113,4 +115,177 @@ describe('ContactTodosSection', () => {
       expect(screen.getByText('Due 2026-12-31')).toBeInTheDocument()
     },
   )
+
+  it('shows Loading to-dos… as a status in main while the to-dos GET is held, with the contact still shown [AC-015]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    const gate = deferred()
+    serveContact(contact)
+    server.use(
+      http.get(`/api/contacts/${contact.id}/todos`, async () => {
+        await gate.promise
+        return HttpResponse.json(todosPage([aTodo({ title: 'Call back' })]))
+      }),
+    )
+
+    renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    // The contact loads first (its own status), so wait for the to-dos text before taking the status.
+    await within(screen.getByRole('main')).findByText('Loading to-dos…')
+    expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent(
+      'Loading to-dos…',
+    )
+    expect(screen.getByRole('heading', { level: 1, name: 'Ada Lovelace' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Edit' })).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'To-dos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    gate.resolve()
+    expect(await screen.findByRole('checkbox', { name: 'Call back' })).toBeInTheDocument()
+    expect(screen.queryByText('Loading to-dos…')).not.toBeInTheDocument()
+  })
+
+  it('shows No to-dos for this contact yet. with no list and no count for an empty page [AC-016]', async () => {
+    const contact = aContact()
+    serveContact(contact, { todos: [] })
+
+    renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    expect(await screen.findByText('No to-dos for this contact yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'To-dos' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/\d+ to-dos?\b/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Showing \d+ of \d+/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Loading to-dos…')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['a 500 problem', () => problemJson(500)],
+    ['a network error', () => HttpResponse.error()],
+  ])(
+    'shows the to-dos alert with Try again and keeps the contact after %s [AC-017]',
+    async (_label, failure) => {
+      const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+      serveContact(contact)
+      server.use(http.get(`/api/contacts/${contact.id}/todos`, () => failure()))
+
+      renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent("Couldn't load to-dos.")
+      expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 1, name: 'Ada Lovelace' })).toBeInTheDocument()
+      expect(screen.queryByRole('list', { name: 'To-dos' })).not.toBeInTheDocument()
+      expect(screen.queryByText('No to-dos for this contact yet.')).not.toBeInTheDocument()
+      expect(screen.queryByText('Loading to-dos…')).not.toBeInTheDocument()
+    },
+  )
+
+  it('repeats the to-dos GET on Try again, shows loading while held, then the items [AC-017]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    const gate = deferred()
+    let calls = 0
+    serveContact(contact)
+    server.use(
+      http.get(`/api/contacts/${contact.id}/todos`, async () => {
+        calls += 1
+        if (calls === 1) return problemJson(500)
+        await gate.promise
+        return HttpResponse.json(todosPage([aTodo({ title: 'Call back' })]))
+      }),
+    )
+    const requests = recordRequests()
+
+    const { user } = renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    await screen.findByRole('alert')
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    await within(screen.getByRole('main')).findByText('Loading to-dos…')
+    expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent(
+      'Loading to-dos…',
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Ada Lovelace' })).toBeInTheDocument()
+
+    gate.resolve()
+    expect(await screen.findByRole('checkbox', { name: 'Call back' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    const gets = requests.filter(
+      (r) => r.method === 'GET' && r.url.pathname === `/api/contacts/${contact.id}/todos`,
+    )
+    expect(gets).toHaveLength(2)
+  })
+
+  it('shows the to-dos alert in place of a loaded list when a refetch fails [AC-017]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    serveContact(contact, { todos: [aTodo({ title: 'Call back' })] })
+
+    const { queryClient } = renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    await screen.findByRole('checkbox', { name: 'Call back' })
+    server.use(http.get(`/api/contacts/${contact.id}/todos`, () => problemJson(500)))
+    await act(() => queryClient.invalidateQueries({ queryKey: ['todos', 'contact', contact.id] }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load to-dos.")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'To-dos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Call back' })).not.toBeInTheDocument()
+    expect(screen.queryByText('1 to-do')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Ada Lovelace' })).toBeInTheDocument()
+  })
+
+  it('shows loading, not the alert or stale items, on Try again after a refetch failed over loaded items [AC-015] [AC-017]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    const gate = deferred()
+    serveContact(contact, { todos: [aTodo({ title: 'Call back' })] })
+
+    const { queryClient, user } = renderWithProviders(<App />, {
+      route: `/contacts/${contact.id}`,
+    })
+
+    await screen.findByRole('checkbox', { name: 'Call back' })
+    server.use(http.get(`/api/contacts/${contact.id}/todos`, () => problemJson(500)))
+    await act(() => queryClient.invalidateQueries({ queryKey: ['todos', 'contact', contact.id] }))
+    await screen.findByRole('alert')
+
+    server.use(
+      http.get(`/api/contacts/${contact.id}/todos`, async () => {
+        await gate.promise
+        return HttpResponse.json(todosPage([aTodo({ title: 'Call back' })]))
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    await within(screen.getByRole('main')).findByText('Loading to-dos…')
+    expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent(
+      'Loading to-dos…',
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Call back' })).not.toBeInTheDocument()
+
+    gate.resolve()
+    expect(await screen.findByRole('checkbox', { name: 'Call back' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText('Loading to-dos…')).not.toBeInTheDocument()
+  })
+
+  it('shows Contact not found, and nothing of the contact, when the to-dos GET is a 404 [AC-018]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    serveContact(contact)
+    server.use(http.get(`/api/contacts/${contact.id}/todos`, () => problemJson(404)))
+
+    renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Contact not found' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to contacts' })).toHaveAttribute(
+      'href',
+      '/contacts',
+    )
+    expect(screen.queryByRole('heading', { name: 'Ada Lovelace' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'To-dos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })
