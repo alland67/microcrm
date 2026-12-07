@@ -333,3 +333,69 @@
 - Security: no new input paths. The alert copy is fixed text with no server detail.
 - No behavior beyond the four ACs, and no new dependency. `role="alert"` still comes only from `ErrorAlert`.
 - Nit (not listed above): the `Loading to-dos…` `<p>` has no class, while the page's `Loading contact…` uses `styles.message`. That's fine unless NFR-008's visual check objects.
+
+## T-10: 2026-12-07: APPROVE
+
+**Scope reviewed:** the uncommitted working tree on `feat/005-web-contact-detail-edit-delete` against 7494440. New: `web/src/features/todos/todoFormRules.ts` (+ `.test.ts`), `AddTodoForm.tsx` (+ `.module.css`), `ContactTodosSection.add.test.tsx`. Modified: `ContactTodosSection.tsx`, `ContactDetailPage.tsx` (1 line), `lib/validationMessages.ts` (`INVALID_DATE`), tasks.md (`[~]`). No older test files changed. `.vscode/` is still untracked and isn't part of this task.
+
+**Checks:** `FRONTEND_TEST_CMD` passes, 423/423. Web lint (oxlint) passes with no warnings. `TYPECHECK_CMD` passes. `npm --prefix web run build` passes. No backend files changed, so I didn't rerun the backend suite (the orchestrator is running the full `TEST_CMD`/`LINT_CMD`).
+
+**Rules (`todoFormRules.ts`):**
+- `isValidDateOnly` uses arithmetic only, with no `Date`. It applies a strict `^(\d{4})-(\d{2})-(\d{2})$`, then year >= 1, month 1-12, and the day within the month. Leap years follow /4, not /100 unless /400: 2000-02-29 is accepted and 1900-02-29 rejected. 0000-01-01 is rejected and 9999-12-31 accepted. This matches the plan's contract exactly.
+- In `validateTodoField('dueDate')`, `badInput` → `INVALID_DATE` is checked before the blank check, so an incomplete entry isn't dropped (Q5). Next, a trimmed blank is OK, and anything else must pass `isValidDateOnly(trimmed)`. Title is trimmed: blank → `Required.`, and more than 200 → `maxLengthMessage(200)`. `INVALID_DATE` is added to the shared message source with the ADR-0006 text.
+
+**Form (`AddTodoForm.tsx`):** it follows the spec 004 `ContactForm` pattern line for line:
+- `noValidate` and no `required`/`maxlength`. Title has `aria-required` and an `aria-hidden` `*`.
+- Error ids are `todo-{field}-error`, with `aria-invalid`/`aria-describedby` only while an error shows.
+- `hasFailedSubmit` gates revalidation as fields change.
+- Focus uses a fresh `focusRequest` object and moves in an effect after the error render.
+- `badInput` is read from the date input's ref at submit (AC-020 to AC-023 and the client-side half of AC-030).
+- `handleSubmit` never POSTs, and no mutation hook is imported. The form sits in the section outside `TodosBody`, so it shows in all four to-dos states, and it isn't rendered on the not-found, contact-loading or contact-error screens.
+
+**`badInput` and NFR-008:** jsdom can't set `validity.badInput`, so the form's wiring is unproven by automated tests. Mutating `badInput()` to `return false` passes every test. The rule's branch is unit-tested and its mutant is killed. NFR-008 explicitly lists "confirm that a partly entered due date is rejected with the YYYY-MM-DD message rather than dropped (AC-023, Q5)", and spec Q5 records the same split. Covered as planned. The same manual step also implicitly checks `noValidate`: without it, a real browser shows its own bubble for a partial date and the app's message never appears. jsdom can't detect `noValidate` being dropped either (mutant survives).
+
+**`contactId={contact.data.id}`:** see Should-fix 1.
+
+**Mutation checks** (scratch copy of `web/` with `node_modules` symlinked, then deleted; the repo wasn't touched). Each mutant was run against `todoFormRules.test.ts` and `ContactTodosSection.add.test.tsx`:
+| Mutation | Result |
+|---|---|
+| `year >= 1` → `>= 0` | killed |
+| leap rule drops `\|\| year % 400 === 0` / drops the /100 clause | killed / killed |
+| `month <= 12` → `<= 13` | killed |
+| drop `$` anchor | killed |
+| drop `badInput` branch in the rule | killed |
+| no trim | killed |
+| `> TODO_TITLE_MAX` → `>=` | killed |
+| always revalidate on change (ignore `hasFailedSubmit`) | killed |
+| drop `setFocusRequest` | killed |
+| drop `aria-describedby` | killed |
+| `aria-required` → `required` attribute | killed |
+| **`day >= 1` → `day >= 0`** | **survives** (Should-fix 2) |
+| **30-day months `[4, 6, 9, 11]` → `[4]`** | **survives** (Should-fix 2) |
+| **drop `^` anchor** | **survives** (Should-fix 2) |
+| `badInput()` → `false` in the form | survives, expected (jsdom; NFR-008) |
+| drop `noValidate` | survives, expected (jsdom; by inspection + NFR-008) |
+| pass `badInput` to the title check too | equivalent mutant (title returns before reading it) |
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-020 | `shows the Add a to-do form while the to-dos are loading / when the to-dos failed to load / when the contact has no to-dos / when the contact has to-dos [AC-020]` (form name, textbox `Title` `toBeRequired` without `required`/`maxlength`, `Due date` `type="date"`, `Add to-do` button) | yes |
+| AC-021 | `shows Required. as Title's description with aria-invalid and sends no POST for a %s title [AC-021, AC-030]` (empty, spaces); rules `rejects a %s title as Required.` | yes |
+| AC-022 | `shows the max-length message and sends no POST for 201 characters [AC-022]`; rules: 200, 200 with spaces, 201 (with and without spaces) | yes. The page-level "exactly 200 is sent" needs a POST, so it's T-11's job |
+| AC-023 | rules `isValidDateOnly accepts/rejects …`, `validateTodoForm: due date` (badInput, 2026-02-30, both errors) | yes for the plan's list. Gaps in Should-fix 2. Partial entry: NFR-008 manual check (Q5) |
+| AC-030 (client) | the AC-021 tests (aria-invalid + description); `moves focus to Title after a submit blocked by a Title error`; `removes the Title error and aria-invalid when typing after a failed submit…`; `shows no error while typing before the first submit` | yes. Focus on Due date is deferred to T-12 (server error), as tasks.md says |
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Should-fix | implementer | web/src/features/contacts/ContactDetailPage.tsx:43, web/src/features/todos/ContactTodosSection.tsx:10 | `contactId={contact.data.id}` is passed, but the section never reads it, so for T-10 it's a dead prop. That goes against the T-08 note: add props when first needed. It's also the wrong source for T-11. The to-dos query is keyed by the **route** `id` (`useContactTodos(id)` → `['todos','contact', id]`). The API route `{id:guid}` uses `Guid.TryParse`, so `/contacts/<UPPERCASE>` or a no-hyphen/braced GUID loads the contact, and the API returns the canonical lowercase `id`. If T-11 invalidates `todoKeys.byContact(contact.data.id)`, the key won't match, and the new to-do won't appear (AC-026) on such URLs. The POST body is fine either way, because the backend `Guid.TryParse`s `contactId` (TodoInput.cs). | Pass the route id: `contactId={id}`. Or drop the prop until T-11 and add it there as `{id}`. **T-11 reviewer:** check that the invalidation key and `useContactTodos` use the same string. T-11's test-writer could add a case that visits the contact with an uppercased GUID and asserts the added to-do appears. |
+| 2 | Should-fix | test-writer | web/src/features/todos/todoFormRules.test.ts:42-55 | Three wrong implementations of `isValidDateOnly` pass every test: accepting day `00`, treating only April as a 30-day month, and dropping the `^` anchor. With the `^` dropped, `12026-03-01` and `x2026-03-01` are accepted. The code is correct, so these tests are guards, not bug reports. The plan's case list just doesn't cover them. | Add these to the `rejects %j` table: `2026-03-00`, `2026-06-31`, `2026-09-31`, `2026-11-31`, `12026-03-01`, `x2026-03-01`. Optionally add `2026-01-31`/`2026-12-31` to the accepts table. |
+| 3 | Should-fix | implementer (or planner to amend) | web/src/features/todos/ContactTodosSection.tsx:16 | The plan's "To-dos section" rule says "the add form shows **below** it in every state". The form renders directly under the `To-dos` heading, **above** the loading/alert/empty/list body. No AC fixes the order, and putting the form first is arguably better with up to 100 items. Still, it's an unrecorded departure from the approved plan, and it changes reading and tab order. That affects T-11 (notice placement, focus after add) and the NFR-008 screen-reader check. | Either move `<AddTodoForm />` after `<TodosBody />`, or have the plan amended to say "above the list" so FINAL and the docs match the code. |
+| 4 | Nit | — | web/src/features/todos/AddTodoForm.module.css:20 | `.required` repeats the error colour `#b3261e`, which also appears in `ContactForm.module.css` and `FieldError.module.css`. | Optional: share it when NFR-006's shared error style is extracted. |
+
+**Notes:**
+- Security: no new network path, and no `dangerouslySetInnerHTML`. Messages are fixed constants. Nothing is logged.
+- No behavior beyond the in-scope ACs, and no new dependency.
+- After a client-valid submit, `hasFailedSubmit` stays `true`, so fields keep revalidating as they change. That matches `ContactForm` and the plan ("after the first failed submit"). T-11 resets it on 201.
+- If the Due date error came from `badInput` and the owner then clears the partial entry, the value stays `''`, so no `change` fires and the error stays until the next submit. That's acceptable: AC-030 only requires removal once the field "satisfies its rules" through an edit the browser reports.

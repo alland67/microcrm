@@ -1,0 +1,99 @@
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import fieldErrorStyles from '../../components/FieldError.module.css'
+import {
+  TODO_FORM_FIELDS,
+  validateTodoField,
+  validateTodoForm,
+  type TodoFieldErrors,
+  type TodoFormField,
+  type TodoFormValues,
+} from './todoFormRules'
+import styles from './AddTodoForm.module.css'
+
+const LABELS: Record<TodoFormField, string> = { title: 'Title', dueDate: 'Due date' }
+
+const EMPTY_VALUES: TodoFormValues = { title: '', dueDate: '' }
+
+export function AddTodoForm() {
+  const [values, setValues] = useState<TodoFormValues>(EMPTY_VALUES)
+  const [errors, setErrors] = useState<TodoFieldErrors>({})
+  // Fields are only re-checked as they change once a submit has failed.
+  const [hasFailedSubmit, setHasFailedSubmit] = useState(false)
+  // A new object per blocked submit, so a repeat submit focuses again.
+  const [focusRequest, setFocusRequest] = useState<{ field: TodoFormField } | null>(null)
+  const fieldRefs = useRef<Partial<Record<TodoFormField, HTMLInputElement | null>>>({})
+
+  useEffect(() => {
+    if (focusRequest) fieldRefs.current[focusRequest.field]?.focus()
+  }, [focusRequest])
+
+  function badInput(): boolean {
+    return fieldRefs.current.dueDate?.validity.badInput ?? false
+  }
+
+  function handleChange(field: TodoFormField, value: string) {
+    setValues((current) => ({ ...current, [field]: value }))
+    if (hasFailedSubmit) {
+      const dueDateBadInput = field === 'dueDate' && badInput()
+      setErrors((current) => ({
+        ...current,
+        [field]: validateTodoField(field, value, dueDateBadInput),
+      }))
+    }
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    const found = validateTodoForm(values, badInput())
+    setErrors(found)
+    const firstInvalid = TODO_FORM_FIELDS.find((field) => found[field])
+    if (firstInvalid) {
+      setHasFailedSubmit(true)
+      setFocusRequest({ field: firstInvalid })
+    }
+    // Sending the valid form arrives in T-11.
+  }
+
+  return (
+    <form aria-label="Add a to-do" className={styles.form} noValidate onSubmit={handleSubmit}>
+      {TODO_FORM_FIELDS.map((field) => {
+        const id = `todo-${field}`
+        const errorId = `${id}-error`
+        const error = errors[field]
+        return (
+          <div key={field} className={styles.field}>
+            <label htmlFor={id}>
+              {LABELS[field]}
+              {field === 'title' && (
+                <span aria-hidden="true" className={styles.required}>
+                  {' *'}
+                </span>
+              )}
+            </label>
+            <input
+              id={id}
+              ref={(element) => {
+                fieldRefs.current[field] = element
+              }}
+              type={field === 'title' ? 'text' : 'date'}
+              value={values[field]}
+              onChange={(e) => handleChange(field, e.target.value)}
+              aria-required={field === 'title' ? true : undefined}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? errorId : undefined}
+            />
+            {error && (
+              <p id={errorId} className={fieldErrorStyles.fieldError}>
+                {error}
+              </p>
+            )}
+          </div>
+        )
+      })}
+      <div>
+        <button type="submit">Add to-do</button>
+      </div>
+    </form>
+  )
+}

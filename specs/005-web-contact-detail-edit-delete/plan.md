@@ -2,6 +2,7 @@
 
 **Status:** Planned (approved 2026-12-07)
 **Amended 2026-12-07:** owner decision before FINAL (T-09 review, Should-fix 2). A query whose last error is a 404 isn't refetched on window focus or network reconnect. See "Amendment 2026-12-07: a 404 is final for background refetches" and task T-21. No spec change, no new dependency.
+**Amended 2026-12-07 (T-10 review, Should-fix 3):** the owner decided the `Add a to-do` form sits **above** the To-dos section body, directly under the `To-dos` heading, so it can be reached without tabbing through up to 100 checkboxes. See "To-dos section" under Rendering rules. No spec change: AC-020 doesn't fix the position.
 **Spec:** ./spec.md (Approved 2026-12-07; amended the same day with AC-061)
 **ADRs:** ADR-0011 (accessible modal dialog without a dependency), Accepted with this plan (2026-12-07). Builds on ADR-0002 (stack), ADR-0004 (ProblemDetails pipeline), ADR-0006 (message style), ADR-0007 (date-only `dueDate`), ADR-0008 (Unlink on delete), ADR-0010 (React Router, declarative mode).
 
@@ -11,7 +12,7 @@ Web only. No API change: every endpoint used here exists (spec Constraints, "API
 1. **Client additions** (`api/client.ts`). `apiPut` and `apiDelete`, and a general rule that a **204** response has no body (the request resolves with `undefined`). A new helper `isNotFound(error)` (an `ApiError` with status 404) lets pages tell "not found" apart from other failures. `ApiErrorKind` stays `validation | conflict | unexpected`: a 404 stays `unexpected`, so the existing client tests keep their meaning (spec 004 tests are not changed by this plan except where the spec says so).
 2. **App query configuration** (`lib/queryClient.ts`). A pure retry decision `shouldRetryQuery(failureCount, error)` (no retry for a 4xx `ApiError`, at most one retry otherwise) and a factory `createQueryClient()` that `main.tsx` uses. Both are unit-tested, and one component test renders `<App />` with the app's own client (AC-061). The test providers keep `retry: false`. Mutations keep TanStack's default (no retry).
 3. **Notifications region** in the shell (`AppLayout`). One `role="status"` element named "Notifications" sits between the header and `<main>`, present from the first render. A notice travels in **history state** (`{ notice: string }`), set by the `navigate()` that ends an action, and the layout reads it from `useLocation().state` through a type guard. Any navigation to another page creates a new location without that state, so the notice disappears by construction (AC-005). The to-do-added notice (no page change) uses a `replace` navigation to the same address with the notice state. The notice paragraph is keyed by `location.key`, so a repeated identical notice is re-inserted and announced again. This replaces spec 004's list-only `createdContactName` state.
-4. **Detail page** `/contacts/:id` (`ContactDetailPage`) with the contact (`useContact`) and a To-dos section (`useContactTodos`, enabled once the contact has loaded). The add form, the complete/reopen checkboxes, and the delete dialog live under it. **Edit page** `/contacts/:id/edit` (`EditContactPage`) reuses `ContactForm` with new `initialValues`.
+4. **Detail page** `/contacts/:id` (`ContactDetailPage`) with the contact (`useContact`) and a To-dos section (`useContactTodos`, enabled once the contact has loaded). The add form (directly under the `To-dos` heading, above the section body), the complete/reopen checkboxes, and the delete dialog live under it. **Edit page** `/contacts/:id/edit` (`EditContactPage`) reuses `ContactForm` with new `initialValues`.
 5. **Shared presentational pieces**: `ErrorAlert` (one style for every `role="alert"`, NFR-006), `ModalDialog` (ADR-0011), and `ContactNotFound` (shared by detail and edit).
 6. **To-dos feature folder** `features/todos/` with hooks, the section, the item, the add form, and pure modules (form rules, error mapping, display text), ready for spec 006 to reuse.
 
@@ -44,12 +45,12 @@ The list key gains a `'list'` segment so lists can be dropped without touching a
 3. **Error**: `contact.isError` → `ErrorAlert` with `Couldn't load this contact.` and `Try again` → `contact.refetch()` (AC-009, AC-010).
 4. **Contact**: heading, details, Edit link, Delete contact button, To-dos section, dialog when open.
 
-**To-dos section** (the add form shows below it in every state, AC-020):
+**To-dos section**. In DOM order: the `To-dos` heading, then the add form (in every state, AC-020; amended 2026-12-07, it used to come after the body), then the body below. The body is the first matching rule:
 1. **Loading**: `todos.isFetching && (!todos.data || todos.isError)` → `Loading to-dos…` (AC-015).
 2. **Error** (non-404; a 404 is handled by page rule 1): `ErrorAlert` `Couldn't load to-dos.` + `Try again` → `todos.refetch()` (AC-017).
 3. **Empty**: `items.length === 0` → `No to-dos for this contact yet.`, no list, no count (AC-016).
 4. **Items**: count text, then the list (AC-013, AC-014).
-The section-level complete/reopen alert (AC-035, AC-036) shows above the list whenever set.
+The section-level complete/reopen alert (AC-035, AC-036) shows whenever set, between the add form and the body (so above the list).
 
 **Edit page** (first match wins). Once the contact has loaded, the form never unmounts, so a background refetch (success, failure, or 404) can't reset what the owner typed (AC-049):
 1. `contact.data` → heading `Edit contact` + `ContactForm` with `initialValues` (read once, on mount).

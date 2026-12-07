@@ -1,0 +1,14 @@
+---
+name: route-id-vs-api-id
+description: MicroCRM web cache keys use the route :id string; passing contact.data.id (canonical lowercase GUID) for invalidation misses on uppercase/N/braced URLs
+metadata:
+  type: project
+---
+
+The API's `{id:guid}` route constraint uses `Guid.TryParse`, so `/api/contacts/<UPPER>` (or N/B/P format) loads the contact. The response `id` is canonical lowercase. Web hooks key queries by the **route** `id` string (`todoKeys.byContact(id)`). A component that builds cache keys from `contact.data.id` will silently miss invalidations on such URLs. The POST body `contactId` is fine either way, because the backend TryParses it.
+
+Seen in 005 T-10 (2026-12-07): `ContactTodosSection contactId={contact.data.id}`, an unread prop. Rated Should-fix (pass the route `id`). The T-08 review had already asked for the route id.
+
+**Why:** a mismatch like this breaks AC-026-style "new item appears", and default tests (lowercase fixture ids) never catch it.
+
+**How to apply:** whenever a prop or hook argument feeds `invalidateQueries`/`setQueryData`, trace it back to the same string that the `useQuery` key used. Suggest a test with an uppercased GUID route. Related: [[render-rule-predicates]], [[tanstack-pending-reset]].

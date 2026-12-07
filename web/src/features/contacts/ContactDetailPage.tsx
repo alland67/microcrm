@@ -40,7 +40,7 @@ export function ContactDetailPage() {
       <ContactDetails contact={contact.data} />
       <Link to={`/contacts/${encodeURIComponent(id)}/edit`}>Edit</Link>
       <button type="button">Delete contact</button>
-      <ContactTodosSection todos={todos} />
+      <ContactTodosSection contactId={id} todos={todos} />
     </>
   )
 }

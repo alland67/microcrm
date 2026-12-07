@@ -152,7 +152,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `T/ContactTodosSection.tsx`, `C/ContactDetailPage.tsx`
   - **Done when:** the ACs pass and the section follows the plan's rendering order. The suite, lint, typecheck, and build are green.
 
-- [ ] T-10: Add a to-do: form, client rules, accessible errors, focus
+- [x] T-10: Add a to-do: form, client rules, accessible errors, focus — done 2026-12-07: todoFormRules (arithmetic date check, badInput), AddTodoForm (noValidate, accessible errors, focus), INVALID_DATE; 37 tests; review APPROVE, should-fixes applied (route id as contactId, 6 more invalid-date rows); owner chose form above the list (plan amended)
   - **ACs:** AC-020, AC-021, AC-022, AC-023, AC-030 (client-side errors)
   - **Depends on:** T-09
   - **Tests (test-writer):**
