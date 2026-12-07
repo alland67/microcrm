@@ -1,0 +1,390 @@
+# 005: Web: contact detail, edit, delete, and that contact's to-dos: Tasks
+
+Legend: `[ ]` todo · `[~]` in progress · `[x]` done
+Each task is one red → green → refactor cycle and leaves the suite green. Every task is **web-side only**:
+- Run a single file with `TEST_ONE_FRONTEND_CMD`.
+- Run the suite with `FRONTEND_TEST_CMD`.
+- Every task's evidence also includes `LINT_CMD`, `TYPECHECK_CMD`, and `BUILD_CMD` (NFR-004). The backend is untouched; FINAL runs the full `TEST_CMD`.
+
+Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/` = `web/src/features/todos/`.
+
+**Read the plan first.** `plan.md` defines the signatures, query keys and cache rules, rendering rules, exact UI text and roles, form behavior, the dialog technique (ADR-0011), and the test utility changes these tasks rely on. Test names end with the AC ID, for example `it('shows Not set for each null field [AC-007]')`.
+
+**Test rules (NFR-001, NFR-002):**
+- Page tests render `<App />` through `renderWithProviders(<App />, { route, routeState? })`.
+- HTTP is mocked only with MSW, through `server.use(...)` per test, with ProblemDetails bodies from `test/msw/problems.ts`. No `vi.mock` of modules or hooks, no `fetch` mocks.
+- Queries go by role, label, or text only. A loading `status` is queried inside `main` (`within(screen.getByRole('main'))`), a notice inside the `status` named `Notifications`.
+- "SHALL NOT send" assertions use `recordRequests()`. `onUnhandledRequest: 'error'` stays on.
+
+**Guard tests.** A guard is a test expected to **pass at RED**, because an earlier task already produces the behavior. Guards are listed under their task. The test-writer reports guards in the RED evidence, separately from the failing tests. Every task has at least one test that fails for the right reason.
+
+**Spec 004 test changes.** Only the changes listed in the plan ("Spec 004 test changes", items 1 to 7) and repeated under T-03, T-07, T-15 and T-17 are allowed, by test name. Any other spec 004 test that fails is a regression to fix in production code, not a test to edit. The owner confirmed Q7 and Q8 as spec changes; items 2 and 5 are direct consequences raised at plan approval.
+
+**Minimal implementation.** Implementers add only what the task's failing tests demand. In particular:
+- No to-dos request before T-08; no add form before T-10; no checkbox `onChange` before T-13.
+- No edit route before T-16; no PUT before T-17.
+- No dialog before T-19; no DELETE before T-20.
+- No `console.*` anywhere (NFR-005). No `fetch` outside `api/client.ts` (NFR-003).
+- Every new `role="alert"` is rendered by `ErrorAlert` (from T-05 on).
+
+**Dependency.** None. Any new package means stop and report `BLOCKED` (constitution §5; ADR-0011).
+
+---
+
+- [ ] T-01: API client: PUT, DELETE, empty 204, `isNotFound`
+  - **ACs:** foundation for AC-008, AC-018, AC-035, AC-040, AC-044, AC-057, AC-058, AC-059; NFR-003, NFR-005
+  - **Depends on:** none
+  - **Tests (test-writer):** `api/client.test.ts` (extended):
+    - `apiPut` sends method `PUT` with a JSON body and `Content-Type: application/json` to the relative URL and returns the parsed 200 body.
+    - `apiPut` rejects a 409 as `kind: 'conflict'` and a 400 with `errors` as `kind: 'validation'` (same rules as POST).
+    - `apiDelete` sends method `DELETE` with no body and no `Content-Type`, and resolves with `undefined` for a 204 with an empty body.
+    - A 204 from `apiPost` also resolves with `undefined` (the rule is per status, not per method).
+    - `apiDelete` rejects a 404 problem with an `ApiError` of `kind: 'unexpected'`, `status: 404`, and `isNotFound(error)` is `true`.
+    - `isNotFound` is `false` for a 500 `ApiError`, a 400 `ApiError`, an `ApiError` with `status: null`, a plain `Error`, and `undefined`.
+    - NFR-005: a failed `apiPut` whose body contains `ada@example.com` has a message that doesn't contain it.
+    - Existing tests unchanged (in particular `rejects a 404 problem as kind unexpected with its status [AC-043]`).
+  - **Likely source files:** `api/client.ts`
+  - **Done when:** the tests pass with the plan's signatures; the suite, lint, typecheck, and build are green.
+
+- [ ] T-02: App-wide query retry policy
+  - **ACs:** AC-061
+  - **Depends on:** T-01
+  - **Tests (test-writer):** `lib/queryClient.test.tsx` (new):
+    - `shouldRetryQuery(0, e)` is `false` for `ApiError`s with status 400, 404, 409, 422, and 499 [AC-061].
+    - `shouldRetryQuery(0, e)` is `true` and `shouldRetryQuery(1, e)` is `false` for `ApiError`s with status 500 and 502, an `ApiError` with `status: null`, a `TypeError`, and a plain `Error` [AC-061].
+    - `createQueryClient().getDefaultOptions().queries?.retry` is `shouldRetryQuery`, and `getDefaultOptions().mutations?.retry` is `undefined` (TanStack's no-retry default for mutations) [AC-061].
+    - Component, with `queryClient: createQueryClient()` at `/contacts`: a 404 problem, and separately a 400 problem, for `GET /api/contacts` → the `Couldn't load contacts.` alert, and after a 1.5 s settle exactly **one** list GET is recorded [AC-061].
+    - Same setup: the first GET answers 500 and the second 200 → the table shows (`findByRole(..., { timeout: 3000 })`) and exactly two GETs are recorded [AC-061].
+    - Same setup: every GET answers 500 → the alert shows, and after a further settle exactly two GETs are recorded [AC-061].
+  - **Likely source files:** `lib/queryClient.ts`, `main.tsx`
+  - **Done when:** the tests pass; `main.tsx` uses `createQueryClient()`; `renderWithProviders` still defaults to `retry: false`. The suite, lint, typecheck, and build are green.
+
+- [ ] T-03: Notifications region in the shell; notices travel in history state
+  - **ACs:** AC-004, AC-005 (create notice still lands on the list until T-07)
+  - **Depends on:** T-01
+  - **Tests (test-writer):**
+    - `test/renderWithProviders.tsx` (modified): `routeState` option; `test/renderWithProviders.test.tsx` (extended): the state is readable through `getLocation().state`.
+    - `lib/notice.test.ts` (new): `noticeState('x')` is `{ notice: 'x' }`; `readNotice` returns the string for `{ notice: 'Hi.' }` and `null` for a string, a number, `null`, `undefined`, `{}`, an array, `{ notice: 5 }`, `{ notice: null }`, `{ notice: { a: 1 } }`, and `{ notice: '' }` [AC-004].
+    - `App.test.tsx` (extended): on `/contacts`, `/contacts/new`, and `/nope`, a `status` named `Notifications` exists synchronously after render (no `await`) and is empty, and it is not inside `main` [AC-004].
+    - `components/AppLayout.test.tsx` (new):
+      - At `/contacts` with `routeState: { notice: 'Contact "Ada Lovelace" created.' }`, the text is inside the `Notifications` region [AC-004].
+      - **Rewritten from spec 004** (plan item 3): `shows the confirmation for well-formed state (proves the harness) [AC-045]` and the `shows no confirmation and still renders the list for %s as state [AC-045]` table, removed from `C/NewContactPage.test.tsx`, become `shows a well-formed notice in the Notifications region [AC-004]` and `leaves the region empty and still renders the list for %s as state [AC-004]` here, with the same eight malformed states plus `{ notice: '' }`, using `routeState`.
+      - From that state, clicking the `New contact` link, and separately the `Contacts` nav link after first navigating to `/contacts/new`, leaves the region empty [AC-005].
+    - `C/NewContactPage.test.tsx`: the AC-045 tests that remain until T-07 keep passing (guards: `findConfirmation` looks for the closest `[role="status"]`, which the region provides).
+    - **Spec 004 test changes** (plan items 1 and 2; no other edits):
+      - `C/ContactsPage.test.tsx` lines 160 and 173 and `C/ContactsPage.search.test.tsx` lines 396 and 453: `screen.queryByRole('status')` → `within(screen.getByRole('main')).queryByRole('status')` (Q7).
+      - `C/ContactsPage.test.tsx` lines 148, 211, 253 and `C/ContactsPage.search.test.tsx` line 183: `screen.findByRole('status')` → `within(screen.getByRole('main')).findByRole('status')`, assertion text unchanged.
+  - **Likely source files:** `lib/notice.ts`, `components/AppLayout.tsx` (+ `.module.css`), `C/contactNotices.ts` (`createdNotice`), `C/NewContactPage.tsx` (navigate state → `noticeState(createdNotice(name))`), `C/ContactsPage.tsx` (own status paragraph and `readCreatedContactName` removed)
+  - **Done when:** the ACs pass; the region is a single element in `AppLayout` between header and `main`, keyed notice paragraph by `location.key`; no other `role="status"` notice remains in `ContactsPage`. The suite, lint, typecheck, and build are green.
+
+- [ ] T-04: Detail page: route, contact details, Edit link, Delete button
+  - **ACs:** AC-002, AC-006, AC-007, AC-011; AC-004 (detail route row)
+  - **Depends on:** T-03
+  - **Tests (test-writer):**
+    - `test/msw/handlers.ts` (modified): default `GET /api/contacts/:id/todos` (empty page echoing `page`/`pageSize`), added now so later tasks don't break these tests.
+    - `test/msw/fixtures.ts` (modified): `aTodo`, `todosPage`. Optional `test/msw/contactHandlers.ts` with `serveContact`.
+    - `C/ContactDetailPage.test.tsx` (new):
+      - Opening `/contacts/{id}` directly sends exactly one `GET /api/contacts/{id}` and shows a level-1 heading `Ada Lovelace` [AC-002].
+      - While that GET is held: `Loading contact…` is a `status` inside `main`; no `Ada Lovelace` heading, no `First name` term, no `To-dos` heading, no `Edit` link, no `Delete contact` button. After release, the heading shows [AC-006].
+      - Terms `First name`, `Last name`, `Email`, `Phone`, `Company`, `Notes` in that order, each followed by its value. A contact with `lastName`, `email`, `phone`, `company`, `notes` all `null` shows `Not set` five times and the heading `Ada` (first name alone) [AC-007].
+      - Notes `'Line one\nLine two'` is shown with its line break preserved (the definition's `textContent` equals the value) [AC-007].
+      - An `Edit` link with `href` `/contacts/{id}/edit` and a `Delete contact` button [AC-011].
+    - `App.test.tsx` (extended): the `Notifications` region is present at first render on `/contacts/{id}` too [AC-004].
+  - **Likely source files:** `App.tsx`, `C/ContactDetailPage.tsx` (+ `.module.css`), `C/ContactDetails.tsx`, `C/useContacts.ts` (`useContact`, key shape change), `api/types.ts`
+  - **Done when:** the ACs pass; the list key is `['contacts', 'list', params]` and all spec 004 list tests are still green; the `Delete contact` button exists but opens nothing yet. The suite, lint, typecheck, and build are green.
+
+- [ ] T-05: Detail page: not found, load error and Try again; one shared error alert
+  - **ACs:** AC-008, AC-009, AC-010; NFR-006
+  - **Depends on:** T-04
+  - **Tests (test-writer):** `C/ContactDetailPage.test.tsx` (extended):
+    - A 404 problem shows the level-1 heading `Contact not found` and a `Go to contacts` link to `/contacts`; no `alert`, no `To-dos` heading, no `Edit` link, no `Delete contact` button; and no to-dos request is recorded [AC-008].
+    - `/contacts/not-a-guid` (handler answers 404 for that path) shows the same state [AC-008].
+    - A 500 problem, and separately a network error, show an `alert` with `Couldn't load this contact.` and a `Try again` button; no contact heading or `To-dos` heading [AC-009].
+    - `Try again` after a 500: a second GET for the same id; while it's held, `Loading contact…` shows and the alert is gone; when it succeeds, the heading replaces the error [AC-010].
+  - **Refactor (NFR-006):** add `components/ErrorAlert.tsx` (+ `.module.css`: error colour, `margin: 1rem 0`, no inner paragraph margins) and render every `role="alert"` through it, including spec 004's list alert (`C/ContactsPage.tsx`) and form alert (`C/ContactForm.tsx`). Spec 004 alert tests are guards for this refactor.
+  - **Likely source files:** `C/ContactDetailPage.tsx`, `C/ContactNotFound.tsx`, `components/ErrorAlert.tsx` (+ `.module.css`), `C/ContactsPage.tsx`, `C/ContactForm.tsx`
+  - **Done when:** the ACs pass; `grep -rn 'role="alert"' web/src --include='*.tsx'` outside tests finds only `ErrorAlert.tsx`. The suite, lint, typecheck, and build are green.
+
+- [ ] T-06: List names open the detail page; Back restores the list
+  - **ACs:** AC-001, AC-003
+  - **Depends on:** T-04
+  - **Tests (test-writer):**
+    - `C/ContactsPage.test.tsx` (extended): each row's Name cell contains a `link` whose accessible name is the display name (`Ada Lovelace`, and `Cher` for a first-name-only contact) and whose `href` is `/contacts/{id}` [AC-001].
+    - `C/ContactDetailPage.test.tsx` (extended): from `/contacts?search=ada&page=2`, clicking `Ada Lovelace` lands on `/contacts/{id}` showing the heading; `goBack()` shows `/contacts?search=ada&page=2` with `ada` in the search box and `Page 2 of 3` [AC-003] (expected guard once the link exists).
+  - **Likely source files:** `C/ContactsTable.tsx`
+  - **Done when:** the ACs pass; spec 004 table tests (cell text, column order) still pass unchanged. The suite, lint, typecheck, and build are green.
+
+- [ ] T-07: Create lands on the new contact's page; the list is fetched again
+  - **ACs:** AC-052, AC-053
+  - **Depends on:** T-03, T-04
+  - **Tests (test-writer):** `C/NewContactPage.test.tsx` (rewritten tests, plan items 4 and 5; nothing else in the file changes):
+    - `returns to /contacts with no search or page and confirms the new contact by full name` → `navigates to the new contact's page, replacing the create page, and announces it by full name [AC-052]`: start at `/contacts?search=zed&page=2`, click `New contact`, save `Ada` / `Lovelace`; `getLocation().pathname` is `/contacts/{newId}`, the heading `Ada Lovelace` shows, the notice `Contact "Ada Lovelace" created.` is in the `Notifications` region; `goBack()` shows `/contacts?search=zed&page=2` (the create page was replaced).
+    - `names a first-name-only contact by first name alone` → same name with `[AC-052]`: `Contact "Cher" created.`.
+    - `shows no confirmation on the list before any create` → `shows no created notice before any create [AC-052]`: the region is empty on `/contacts`.
+    - `stays on the create page and shows no confirmation while the POST is held` → same name with `[AC-052]`: pathname stays `/contacts/new` and the region is empty until release; then the notice shows on the detail page.
+    - `shows the loading state, not a stale table, while the second GET is held, then the new row` → `fetches the list again after a create, showing loading rather than a stale table [AC-053]`: start at `/contacts` with `[Babbage]`; create `Ada Lovelace`; land on the detail page; click the `Contacts` nav link; while the second list GET is held, `Loading contacts…` shows inside `main` and no table; after release both rows show and exactly two list GETs are recorded.
+    - `leaves no alert behind and shows the confirmation when the second attempt succeeds after a 500 [AC-044]`: expected `pathname` changes from `/contacts` to `/contacts/00000000-0000-7000-8000-00000000ffff`, and the test registers that contact's GET. Its alert, POST-count, and notice assertions are unchanged.
+    - Tests that land on the detail page register `GET /api/contacts/{newId}` (to-dos come from the default handler).
+  - **Likely source files:** `C/NewContactPage.tsx`
+  - **Done when:** the ACs pass; spec 004 AC-047 (Cancel → `/contacts`) tests still pass. The suite, lint, typecheck, and build are green.
+
+- [ ] T-08: Contact's to-dos: request, items, count, due dates
+  - **ACs:** AC-012, AC-013, AC-014, AC-019
+  - **Depends on:** T-04
+  - **Tests (test-writer):**
+    - `T/todoText.test.ts` (new): `todoCountText(3, 3)` → `3 to-dos`, `(1, 1)` → `1 to-do`, `(0, 0)` → `0 to-dos`, `(100, 150)` → `Showing 100 of 150 to-dos.`; `dueText('2026-03-01')` → `Due 2026-03-01`, `dueText(null)` → `null` [AC-013, AC-014].
+    - `T/ContactTodosSection.test.tsx` (new):
+      - After the contact loads, a level-2 heading `To-dos` shows and exactly one `GET /api/contacts/{id}/todos` is sent with `page=1`, `pageSize=100`, and no `status` param [AC-012].
+      - Three to-dos returned in a deliberately non-alphabetical order are shown as three `listitem`s in that order, each with a `checkbox` named by its title; the done one is checked, the open ones aren't; `Due 2026-03-01` shows for the one with a due date, and no `Due` text for the one with `dueDate: null` [AC-013].
+      - `3 to-dos` for three items; `1 to-do` for one; `Showing 2 of 150 to-dos.` when two items come back with `totalCount: 150` [AC-014].
+      - `it.each(['Pacific/Pago_Pago', 'Pacific/Kiritimati'])`: with `process.env.TZ` set (restored with `onTestFinished`), `dueDate` `'2026-03-01'` shows `Due 2026-03-01` and `'2026-12-31'` shows `Due 2026-12-31` [AC-019] (regression guard; may pass at RED once AC-013 passes in the same cycle, report it as a guard).
+  - **Likely source files:** `T/useTodos.ts` (`todoKeys`, `useContactTodos`), `T/ContactTodosSection.tsx` (+ `.module.css`), `T/TodoItem.tsx`, `T/todoText.ts`, `C/ContactDetailPage.tsx`
+  - **Done when:** the ACs pass; the due date string is never passed to `Date`; the checkbox has no `onChange` yet (`readOnly`), and done items have the done style. The suite, lint, typecheck, and build are green.
+
+- [ ] T-09: Contact's to-dos: loading, empty, error with Try again, contact gone
+  - **ACs:** AC-015, AC-016, AC-017, AC-018
+  - **Depends on:** T-08, T-05
+  - **Tests (test-writer):** `T/ContactTodosSection.test.tsx` (extended):
+    - While the to-dos GET is held: `Loading to-dos…` is a `status` inside `main`, and the contact heading and details still show [AC-015].
+    - An empty page shows `No to-dos for this contact yet.`, with no `list` named `To-dos` and no count text [AC-016].
+    - A 500 problem, and separately a network error, show an `alert` `Couldn't load to-dos.` with `Try again`, while the contact heading still shows; `Try again` sends a second to-dos GET, shows the loading status while it's held, and then the items [AC-017].
+    - A 404 problem for the to-dos shows the `Contact not found` heading and `Go to contacts` link, with no contact heading, no `To-dos` heading, no `Edit` link, and no `alert` [AC-018].
+  - **Likely source files:** `T/ContactTodosSection.tsx`, `C/ContactDetailPage.tsx`
+  - **Done when:** the ACs pass and the section follows the plan's rendering order. The suite, lint, typecheck, and build are green.
+
+- [ ] T-10: Add a to-do: form, client rules, accessible errors, focus
+  - **ACs:** AC-020, AC-021, AC-022, AC-023, AC-030 (client-side errors)
+  - **Depends on:** T-09
+  - **Tests (test-writer):**
+    - `T/todoFormRules.test.ts` (new):
+      - Title blank and whitespace-only → `Required.`; 200 characters, and 200 with surrounding spaces → valid; 201 after trimming → `Must be 200 characters or fewer.` [AC-021, AC-022].
+      - `isValidDateOnly`: valid `2026-03-01`, `2024-02-29`, `2000-02-29`, `0001-01-01`, `9999-12-31`; invalid `2026-02-29`, `1900-02-29`, `2026-13-01`, `2026-00-10`, `2026-04-31`, `0000-01-01`, `2026-3-1`, `20260301`, `2026/03/01`, `2026-03-01T00:00`, ` 2026-03-01x`, `abcd-ef-gh` [AC-023].
+      - `validateTodoForm`: blank due date with `badInput: false` → no error; blank due date with `badInput: true` (an incomplete browser entry) → `Must be a valid date in YYYY-MM-DD format.`; `2026-02-30` → the same message; both fields invalid → both errors [AC-023].
+    - `T/ContactTodosSection.add.test.tsx` (new):
+      - The `Add a to-do` form shows a textbox `Title` (`toBeRequired()` via `aria-required`, no `required` or `maxlength` attribute), a field labelled `Due date` with `type="date"`, and an `Add to-do` button, in each to-dos state: held (loading), 500 (failed), empty, and with items [AC-020].
+      - Submitting with Title empty, and with only spaces, shows `Required.` as Title's accessible description with `aria-invalid="true"`, and no `POST /api/todos` is recorded [AC-021, AC-030].
+      - Pasting 201 characters shows `Must be 200 characters or fewer.` with no POST [AC-022].
+      - After a submit blocked by a Title error, focus is on Title (jsdom can't produce a client-side Due date error, so focus on Due date is tested with a server error in T-12) [AC-030].
+      - After a failed submit, typing a character into Title removes its error and `aria-invalid` without another submit; before any submit, nothing shows while typing [AC-030].
+  - **Likely source files:** `T/todoFormRules.ts`, `lib/validationMessages.ts` (`INVALID_DATE`), `T/AddTodoForm.tsx` (+ `.module.css`), `T/ContactTodosSection.tsx`
+  - **Done when:** the ACs pass; the form has `noValidate` and reads `validity.badInput` from the Due date input at submit; `onSubmit` doesn't POST yet. The suite, lint, typecheck, and build are green.
+
+- [ ] T-11: Add a to-do: send, adding state, success
+  - **ACs:** AC-024, AC-025, AC-026
+  - **Depends on:** T-10
+  - **Tests (test-writer):**
+    - `T/todoFormRules.test.ts` (extended): `toCreateTodoRequest({ title: '  Call back ', dueDate: '2026-03-01' }, id)` → `{ title: 'Call back', notes: null, dueDate: '2026-03-01', contactId: id }`; blank due date → `dueDate: null` [AC-024].
+    - `T/ContactTodosSection.add.test.tsx` (extended):
+      - Title `  Call back  ` and Due date `2026-03-01` (typed into the date input): exactly one `POST /api/todos` with body `{ title: 'Call back', notes: null, dueDate: '2026-03-01', contactId: <this id> }` [AC-024].
+      - Title only: one POST with `dueDate: null` [AC-024].
+      - While the POST is held: the button is `Adding…` and disabled; a second click and an Enter in Title record no second POST [AC-025].
+      - On 201: Title and Due date are empty, no error text, focus is on Title, `To-do "Call back" added.` is in the `Notifications` region (the title as returned by the API, so the 201 handler returns a different-case title to prove it), and a second to-dos GET is sent and the new item appears in the list [AC-026].
+  - **Likely source files:** `T/useTodos.ts` (`useCreateTodo`), `T/AddTodoForm.tsx`, `T/todoFormRules.ts`, `T/todoText.ts` (`todoAddedNotice`), `lib/useNoticeHere.ts`
+  - **Done when:** the ACs pass. The suite, lint, typecheck, and build are green.
+
+- [ ] T-12: Add a to-do: server errors, contact gone, unexpected failure, resubmitting
+  - **ACs:** AC-027, AC-028, AC-029, AC-031, AC-030 (server-side errors)
+  - **Depends on:** T-11
+  - **Tests (test-writer):**
+    - `T/todoFormErrors.test.ts` (new): `title`/`dueDate` keys → fields (two messages joined with a space); `notes` and an unknown key → `form` verbatim; a `contactId` key → `contactGone: true` and its message nowhere; `unexpected` `ApiError` and a plain `Error` → `{ fields: {}, form: ["The to-do couldn't be added. Try again."] }` [AC-027, AC-028, AC-029].
+    - `T/ContactTodosSection.add.test.tsx` (extended):
+      - A 400 `{ title: ['Must be 200 characters or fewer.'], dueDate: ['Must be a valid date in YYYY-MM-DD format.'] }` for client-valid input shows each message verbatim under its field with `aria-invalid`, keeps both values, and focus goes to Title; a 400 `{ notes: ['Something odd.'] }` shows an `alert` containing `Something odd.` [AC-027, AC-030].
+      - A 400 `{ contactId: ['Must refer to an existing contact.'] }` shows an `alert` with `This contact no longer exists.` and a `Go to contacts` link to `/contacts`; `Must refer to an existing contact.` appears nowhere [AC-028].
+      - A 500 problem, a network error, and a 400 without `errors` each show an `alert` `The to-do couldn't be added. Try again.`, keep the values, and re-enable `Add to-do` [AC-029].
+      - After a 400 on `title`, editing Title removes that error without a submit [AC-030].
+      - A 400 on `dueDate` only moves focus to Due date, which has `aria-invalid="true"` and the message as its accessible description [AC-030].
+      - First attempt 400 on `title`; second attempt held: no Title error and no alert while pending; answered with a 400 on `dueDate`, only the Due date error shows [AC-031].
+      - First attempt 500; second attempt succeeds: no alert remains and the notice shows [AC-031].
+  - **Likely source files:** `T/todoFormErrors.ts`, `T/AddTodoForm.tsx`
+  - **Done when:** the ACs pass; alerts use `ErrorAlert`. The suite, lint, typecheck, and build are green.
+
+- [ ] T-13: Complete and reopen a to-do
+  - **ACs:** AC-032, AC-033, AC-034
+  - **Depends on:** T-08
+  - **Tests (test-writer):** `T/ContactTodosSection.toggle.test.tsx` (new):
+    - Ticking open `Call back` sends exactly one `POST /api/todos/{id}/complete`; when it answers 200 with `isDone: true`, the checkbox is checked [AC-032].
+    - Unticking done `Send invoice` sends exactly one `POST /api/todos/{id}/reopen`; on 200 with `isDone: false`, it is unchecked [AC-033].
+    - While the complete request for `Call back` is held: its checkbox is disabled and still unchecked; `Send invoice`'s checkbox is enabled; after release it is checked and enabled [AC-034].
+    - No to-dos GET beyond the first is sent after a 200 (the item is updated from the response) [AC-032].
+  - **Likely source files:** `T/useTodos.ts` (`useSetTodoDone`), `T/TodoItem.tsx`, `T/ContactTodosSection.tsx`
+  - **Done when:** the ACs pass; each item owns its mutation; no optimistic update. The suite, lint, typecheck, and build are green.
+
+- [ ] T-14: Complete and reopen: to-do gone, unexpected failure
+  - **ACs:** AC-035, AC-036
+  - **Depends on:** T-13, T-05
+  - **Tests (test-writer):** `T/ContactTodosSection.toggle.test.tsx` (extended):
+    - Complete answers 404: an `alert` `This to-do no longer exists.` shows, a second to-dos GET is sent, and (the second GET omitting it) `Call back` is no longer listed while the alert remains [AC-035].
+    - The same for reopen [AC-035].
+    - Complete answers 500, and separately a network error: an `alert` `Couldn't update "Call back". Try again.` shows; the checkbox is unchecked and enabled [AC-036].
+    - After that failure, ticking it again with a 200 removes the alert and checks the box [AC-036].
+  - **Likely source files:** `T/ContactTodosSection.tsx`, `T/TodoItem.tsx`, `T/useTodos.ts`
+  - **Done when:** the ACs pass; the alert is section-level and uses `ErrorAlert`. The suite, lint, typecheck, and build are green.
+
+- [ ] T-15: Contact form carry-overs on the create page: email input, Cancel disabled while saving
+  - **ACs:** AC-054 (create), AC-051 (create)
+  - **Depends on:** T-05
+  - **Tests (test-writer):**
+    - `C/NewContactPage.validation.test.tsx` (extended):
+      - Email has `type="email"` and is found as `getByRole('textbox', { name: 'Email' })` [AC-054].
+      - With `ada@` in Email, submitting shows the app's `Must be a valid email address.` (the form has `novalidate`, so nothing blocks submit) and no POST [AC-054] (guard for the message; the `type` assertion fails at RED).
+    - `C/NewContactPage.test.tsx` (extended):
+      - While the POST is held, `Cancel` has `aria-disabled="true"` (or is `disabled`); clicking it leaves `getLocation().pathname` at `/contacts/new`. After the POST is released and fails with a 500, `Cancel` is enabled again and leads to `/contacts` [AC-051].
+    - **Q8 check (plan item 6):** in `sends one POST with the trimmed values of all six fields [AC-038]`, add a comment that jsdom sanitizes `type="email"` values, so Email trimming is proven by `toCreateContactRequest` `trims every field [AC-038]` (unit). If the padded `' ada@example.com '` makes that page test fail, change only that value to `'ada@example.com'`. Report which case applied.
+  - **Likely source files:** `C/ContactForm.tsx`
+  - **Done when:** the ACs pass; all spec 004 create-form tests are green. The suite, lint, typecheck, and build are green.
+
+- [ ] T-16: Edit page: route, prefilled form, load states, client rules, Cancel
+  - **ACs:** AC-037, AC-038, AC-039, AC-049, AC-050, AC-054 (edit); AC-004 (edit route row)
+  - **Depends on:** T-05, T-15
+  - **Tests (test-writer):**
+    - `C/contactFormRules.test.ts` (extended): `toContactFormValues` maps every `null` to `''` and keeps strings unchanged [AC-037].
+    - `C/EditContactPage.test.tsx` (new):
+      - Clicking `Edit` on the detail page, and separately opening `/contacts/{id}/edit` directly, shows the heading `Edit contact`, the six fields prefilled (a `null` field empty), First name `toBeRequired()`, a `Save` button and a `Cancel` link [AC-037].
+      - Email on the edit page has `type="email"` and role `textbox` [AC-054].
+      - While the GET is held: `Loading contact…` inside `main` and no form; a 404 (and `/contacts/not-a-guid/edit`) shows `Contact not found` and no form; a 500 shows `Couldn't load this contact.` with `Try again`, no form, and `Try again` then shows the form [AC-038].
+      - Clearing First name and submitting shows `Required.` with focus on First name; pasting 101 characters into Last name shows the 100 message; `ada@` in Email shows the email message; no `PUT` is recorded in any case [AC-039].
+      - After typing `Augusta` into First name, `queryClient.invalidateQueries({ queryKey: ['contacts'] })` with the GET now returning `firstName: 'Grace'`: after the refetch completes (count GETs), First name still shows `Augusta` and the other fields keep their values [AC-049].
+      - `Cancel` (with an unchanged form, and separately after editing fields) navigates to `/contacts/{id}` and records no `PUT` [AC-050].
+    - `App.test.tsx` (extended): the region is present at first render on `/contacts/{id}/edit` [AC-004].
+  - **Likely source files:** `App.tsx`, `C/EditContactPage.tsx`, `C/ContactForm.tsx` (`initialValues`), `C/contactFormRules.ts` (`toContactFormValues`), `C/ContactDetailPage.tsx` (share the load-state pieces with the edit page in the refactor step)
+  - **Done when:** the ACs pass; `onSubmit` doesn't PUT yet; the form reads `initialValues` once. The suite, lint, typecheck, and build are green.
+
+- [ ] T-17: Edit page: save, saving state, success, fresh data
+  - **ACs:** AC-040, AC-041, AC-047, AC-048, AC-051 (edit)
+  - **Depends on:** T-16, T-01, T-06
+  - **Tests (test-writer):**
+    - `C/contactFormRules.test.ts` (extended): `toUpdateContactRequest` trims every field (padded Email included) and maps blank optional fields to `null` [AC-040]. **Nit 28 rows** (plan item 7): `toCreateContactRequest` and `toUpdateContactRequest` each map a blank first name and a whitespace-only first name to `firstName: ''`, never `null`.
+    - `C/EditContactPage.save.test.tsx` (new):
+      - Editing Last name to `  Byron ` and clearing Company: exactly one `PUT /api/contacts/{id}` with all six fields trimmed, `company: null` [AC-040].
+      - Saving with no change still sends one PUT with the loaded values [AC-040].
+      - While the PUT is held: `Saving…`, disabled; a second click and Enter record no second PUT [AC-041]; `Cancel` has `aria-disabled="true"` and clicking it leaves the address at `/contacts/{id}/edit` [AC-051].
+      - On 200 (response `firstName: 'Augusta'`): `getLocation().pathname` is `/contacts/{id}`; `Contact "Augusta Lovelace" updated.` is in the `Notifications` region; the heading `Augusta Lovelace` shows while the detail page's follow-up GET is held (so it comes from the saved response, not the pre-update cache); `goBack()` does not show `Edit contact` [AC-047].
+      - Start at `/contacts` (list with `Ada Lovelace`), open the contact, Edit, save; click the `Contacts` nav link; while the second list GET is held `Loading contacts…` shows and no table; exactly two list GETs [AC-048].
+  - **Likely source files:** `C/useContacts.ts` (`useUpdateContact`), `C/contactFormRules.ts` (`toUpdateContactRequest`), `C/EditContactPage.tsx`, `C/contactNotices.ts` (`updatedNotice`), `api/types.ts`
+  - **Done when:** the ACs pass; cache actions follow the plan table (set detail, remove lists, then navigate with replace). The suite, lint, typecheck, and build are green.
+
+- [ ] T-18: Edit page: server validation, duplicate email, contact gone, unexpected failure, resubmitting
+  - **ACs:** AC-042, AC-043, AC-044, AC-045, AC-046
+  - **Depends on:** T-17
+  - **Tests (test-writer):**
+    - `C/contactFormErrors.test.ts` (extended): in `'update'` mode a 404 `ApiError` → `{ fields: {}, form: [], contactGone: true }`; in default (`'create'`) mode a 404 still → the save-failed message; `validation` and `conflict` map the same in both modes [AC-042, AC-043, AC-044, AC-045].
+    - `C/EditContactPage.save.test.tsx` (extended):
+      - A 400 `{ lastName: [...], email: [...] }` shows each message verbatim under its field with `aria-invalid`; a 400 `{ nickname: ['Something odd.'] }` shows an `alert` with it; values kept; still on `/contacts/{id}/edit` with heading `Edit contact` [AC-042].
+      - A 409 shows `A contact with this email already exists.` under Email, `aria-invalid="true"`, focus on Email, values kept, page unchanged [AC-043].
+      - A 404 shows an `alert` `This contact no longer exists, so your changes can't be saved.` with a `Go to contacts` link to `/contacts`; values kept; page unchanged [AC-044].
+      - A 500, a network error, and a 400 without `errors` show `The contact couldn't be saved. Try again.`; values kept; `Save` enabled; page unchanged [AC-045].
+      - First attempt 409; second attempt held: no duplicate message and no alert while pending; answered 400 on `phone`: only the Phone error. First attempt 404; second succeeds: no alert remains and the detail page shows the updated notice [AC-046].
+  - **Likely source files:** `C/contactFormErrors.ts`, `C/ContactForm.tsx` (`contactGone` alert), `C/EditContactPage.tsx`
+  - **Done when:** the ACs pass; existing `contactFormErrors.test.ts` and create-page tests are green unchanged. The suite, lint, typecheck, and build are green.
+
+- [ ] T-19: Delete dialog: open, focus, modality, cancel, Escape
+  - **ACs:** AC-055, AC-056; NFR-007 (component part)
+  - **Depends on:** T-05
+  - **Tests (test-writer):** `C/ContactDetailPage.delete.test.tsx` (new):
+    - Clicking `Delete contact` shows a `dialog` named `Delete "Ada Lovelace"?` with description `Their to-dos will be kept but will no longer be linked to a contact.`, buttons `Cancel` and `Delete`; focus is on `Cancel`; no `DELETE` is recorded [AC-055].
+    - `Cancel` closes the dialog, records no `DELETE`, and focus is on `Delete contact`; the same for Escape [AC-056].
+    - While open, `user.tab()` from `Cancel` goes to `Delete`, then wraps to `Cancel`; `user.tab({ shift: true })` from `Cancel` goes to `Delete` [NFR-007].
+    - While open, the `Delete contact` button, the `Edit` link, and the `Contacts` nav link each have an `[inert]` ancestor (`closest('[inert]')`); after closing, none do [NFR-007].
+  - **Likely source files:** `components/ModalDialog.tsx` (+ `.module.css`), `C/DeleteContactDialog.tsx`, `C/ContactDetailPage.tsx`
+  - **Done when:** the ACs pass; the dialog follows ADR-0011 (portal, `aria-modal`, `inert` siblings restored, `document` key listener). The `Delete` button sends nothing yet. The suite, lint, typecheck, and build are green.
+
+- [ ] T-20: Delete: send, in progress, success, already deleted, failure
+  - **ACs:** AC-057, AC-058, AC-059, AC-060
+  - **Depends on:** T-19, T-01, T-03
+  - **Tests (test-writer):** `C/ContactDetailPage.delete.test.tsx` (extended):
+    - `Delete` sends exactly one `DELETE /api/contacts/{id}`; while it's held, both buttons are disabled, the button reads `Deleting…`, and pressing Escape leaves the dialog open [AC-057].
+    - On 204: `getLocation()` is `/contacts` with empty `search`; `Contact "Ada Lovelace" deleted.` is in the `Notifications` region; `goBack()` doesn't show the deleted contact's page. Starting from `/contacts` (list cached with `Ada Lovelace`) then opening the contact and deleting: while the next list GET is held `Loading contacts…` shows and no table, then the list without her; exactly two list GETs and exactly one `GET /api/contacts/{id}` are recorded [AC-058].
+    - On a 404 problem: the same outcome as 204 (address, notice, refetched list) [AC-059].
+    - On a 500 problem and a network error: the dialog stays open with an `alert` `The contact couldn't be deleted. Try again.` inside it; both buttons are enabled again; the address is still `/contacts/{id}` [AC-060].
+  - **Likely source files:** `C/useContacts.ts` (`useDeleteContact`), `C/DeleteContactDialog.tsx`, `C/contactNotices.ts` (`deletedNotice`), `C/ContactDetailPage.tsx`
+  - **Done when:** the ACs pass; navigation happens before the cache removals in one synchronous callback (plan table). The suite, lint, typecheck, and build are green.
+
+## FINAL (reviewer)
+- Full `TEST_CMD`, `LINT_CMD`, `TYPECHECK_CMD`, and `BUILD_CMD` pass.
+- Inspection (NFR-001, NFR-002, NFR-003, NFR-005, NFR-006):
+  - no `fetch(` outside `api/client.ts`; no `console.` in `web/src` outside tests;
+  - no test-id or class queries; no `vi.mock` of modules or hooks;
+  - every `role="alert"` outside tests is rendered by `components/ErrorAlert.tsx` (one shared style);
+  - spec 004 test edits are exactly the plan's items 1 to 7 (diff `web/src/features/contacts/*.test.tsx` against `main`).
+- **NFR-008 manual check** against the real API (`DEV_API_CMD` + `DEV_WEB_CMD`), recorded in `review.md`:
+  1. Create a contact; you land on its page and the created notice shows.
+  2. Add a to-do with a due date and one without. Type a partial due date (for example only the month) and submit: the YYYY-MM-DD message shows and nothing is sent.
+  3. Complete and reopen a to-do; done to-dos look different.
+  4. Edit the contact: clear a field (it shows `Not set` after saving); try another contact's email (409 message under Email).
+  5. Delete a contact that has to-dos; then `GET /api/todos` (or the to-do by id) shows those to-dos with `contactId: null`.
+  6. With a screen reader: the created, updated, deleted and to-do-added notices are announced; the dialog announces its name, focus starts on Cancel, Tab stays inside, Escape closes it, focus returns to Delete contact; the page behind can't be clicked or reached.
+  7. Error alerts look alike (for example stop the API and load the list, a contact, and try a save).
+  8. Optional: with the API stopped, a failed contact load shows its error after about 1 s (one retry), and an unknown id shows "Contact not found" at once (no retry).
+
+## Traceability
+| AC / NFR | Task(s) | Test file(s) (find tests by their `[AC-nnn]` title tag) |
+|---|---|---|
+| AC-001 | T-06 | `C/ContactsPage.test.tsx` |
+| AC-002 | T-04 | `C/ContactDetailPage.test.tsx` |
+| AC-003 | T-06 | `C/ContactDetailPage.test.tsx` |
+| AC-004 | T-03 (+ route rows in T-04, T-16) | `lib/notice.test.ts`, `components/AppLayout.test.tsx`, `App.test.tsx` |
+| AC-005 | T-03 | `components/AppLayout.test.tsx` |
+| AC-006 | T-04 | `C/ContactDetailPage.test.tsx` |
+| AC-007 | T-04 | `C/ContactDetailPage.test.tsx` |
+| AC-008 | T-05 (client basis T-01) | `C/ContactDetailPage.test.tsx`, `api/client.test.ts` |
+| AC-009 | T-05 | `C/ContactDetailPage.test.tsx` |
+| AC-010 | T-05 | `C/ContactDetailPage.test.tsx` |
+| AC-011 | T-04 | `C/ContactDetailPage.test.tsx` |
+| AC-012 | T-08 | `T/ContactTodosSection.test.tsx` |
+| AC-013 | T-08 | `T/ContactTodosSection.test.tsx`, `T/todoText.test.ts` |
+| AC-014 | T-08 | `T/ContactTodosSection.test.tsx`, `T/todoText.test.ts` |
+| AC-015 | T-09 | `T/ContactTodosSection.test.tsx` |
+| AC-016 | T-09 | `T/ContactTodosSection.test.tsx` |
+| AC-017 | T-09 | `T/ContactTodosSection.test.tsx` |
+| AC-018 | T-09 | `T/ContactTodosSection.test.tsx` |
+| AC-019 | T-08 | `T/ContactTodosSection.test.tsx` (TZ `it.each`) |
+| AC-020 | T-10 | `T/ContactTodosSection.add.test.tsx` |
+| AC-021 | T-10 | `T/ContactTodosSection.add.test.tsx`, `T/todoFormRules.test.ts` |
+| AC-022 | T-10 | `T/ContactTodosSection.add.test.tsx`, `T/todoFormRules.test.ts` |
+| AC-023 | T-10 (+ NFR-008 manual for a partial entry, Q5) | `T/todoFormRules.test.ts` |
+| AC-024 | T-11 | `T/ContactTodosSection.add.test.tsx`, `T/todoFormRules.test.ts` |
+| AC-025 | T-11 | `T/ContactTodosSection.add.test.tsx` |
+| AC-026 | T-11 | `T/ContactTodosSection.add.test.tsx` |
+| AC-027 | T-12 | `T/ContactTodosSection.add.test.tsx`, `T/todoFormErrors.test.ts` |
+| AC-028 | T-12 | `T/ContactTodosSection.add.test.tsx`, `T/todoFormErrors.test.ts` |
+| AC-029 | T-12 | `T/ContactTodosSection.add.test.tsx`, `T/todoFormErrors.test.ts` |
+| AC-030 | T-10 (client), T-12 (server) | `T/ContactTodosSection.add.test.tsx` |
+| AC-031 | T-12 | `T/ContactTodosSection.add.test.tsx` |
+| AC-032 | T-13 | `T/ContactTodosSection.toggle.test.tsx` |
+| AC-033 | T-13 | `T/ContactTodosSection.toggle.test.tsx` |
+| AC-034 | T-13 | `T/ContactTodosSection.toggle.test.tsx` |
+| AC-035 | T-14 | `T/ContactTodosSection.toggle.test.tsx` |
+| AC-036 | T-14 | `T/ContactTodosSection.toggle.test.tsx` |
+| AC-037 | T-16 | `C/EditContactPage.test.tsx`, `C/contactFormRules.test.ts` |
+| AC-038 | T-16 | `C/EditContactPage.test.tsx` |
+| AC-039 | T-16 | `C/EditContactPage.test.tsx` |
+| AC-040 | T-17 (client basis T-01) | `C/EditContactPage.save.test.tsx`, `C/contactFormRules.test.ts`, `api/client.test.ts` |
+| AC-041 | T-17 | `C/EditContactPage.save.test.tsx` |
+| AC-042 | T-18 | `C/EditContactPage.save.test.tsx`, `C/contactFormErrors.test.ts` |
+| AC-043 | T-18 | `C/EditContactPage.save.test.tsx`, `C/contactFormErrors.test.ts` |
+| AC-044 | T-18 | `C/EditContactPage.save.test.tsx`, `C/contactFormErrors.test.ts` |
+| AC-045 | T-18 | `C/EditContactPage.save.test.tsx`, `C/contactFormErrors.test.ts` |
+| AC-046 | T-18 | `C/EditContactPage.save.test.tsx` |
+| AC-047 | T-17 | `C/EditContactPage.save.test.tsx` |
+| AC-048 | T-17 | `C/EditContactPage.save.test.tsx` |
+| AC-049 | T-16 | `C/EditContactPage.test.tsx` |
+| AC-050 | T-16 | `C/EditContactPage.test.tsx` |
+| AC-051 | T-15 (create), T-17 (edit) | `C/NewContactPage.test.tsx`, `C/EditContactPage.save.test.tsx` |
+| AC-052 | T-07 | `C/NewContactPage.test.tsx` |
+| AC-053 | T-07 | `C/NewContactPage.test.tsx` |
+| AC-054 | T-15 (create), T-16 (edit) | `C/NewContactPage.validation.test.tsx`, `C/EditContactPage.test.tsx` |
+| AC-055 | T-19 | `C/ContactDetailPage.delete.test.tsx` |
+| AC-056 | T-19 | `C/ContactDetailPage.delete.test.tsx` |
+| AC-057 | T-20 | `C/ContactDetailPage.delete.test.tsx` |
+| AC-058 | T-20 | `C/ContactDetailPage.delete.test.tsx` |
+| AC-059 | T-20 (client basis T-01) | `C/ContactDetailPage.delete.test.tsx`, `api/client.test.ts` |
+| AC-060 | T-20 | `C/ContactDetailPage.delete.test.tsx` |
+| AC-061 | T-02 | `lib/queryClient.test.tsx` |
+| NFR-001 | all tasks; FINAL review | all test files (MSW + `renderWithProviders`; ProblemDetails from `test/msw/problems.ts`) |
+| NFR-002 | all tasks; FINAL review | all component test files (role, label, and text queries only) |
+| NFR-003 | T-01; FINAL review | `api/client.test.ts`; inspection |
+| NFR-004 | every task's evidence; FINAL | command evidence (`LINT_CMD`, `TYPECHECK_CMD`, `FRONTEND_TEST_CMD`, `BUILD_CMD`); backend suite in FINAL `TEST_CMD` |
+| NFR-005 | T-01; FINAL review | `api/client.test.ts`; inspection (no `console.`) |
+| NFR-006 | T-05 (refactor); FINAL review + NFR-008 step 7 | inspection (`role="alert"` only in `ErrorAlert.tsx`) |
+| NFR-007 | T-19; FINAL (NFR-008 step 6) | `C/ContactDetailPage.delete.test.tsx`; `review.md` manual record |
+| NFR-008 | FINAL (manual) | `review.md` manual record |
