@@ -12,7 +12,7 @@ Suggested order. Each line becomes one `/spec`. Keep specs small; the planner ma
 | 006 | Web: to-dos page with filters (open / done / overdue) | Web | |
 | follow-up | Web: TanStack Query retry policy | Web | `main.tsx` uses the defaults (3 retries with backoff), so a failed list shows its error after about 7 s. Set `retry` with a test (for example none on 4xx, one on 5xx). Small spec or chore |
 | follow-up | Chore: replace the Vite favicon | Web | `web/public/favicon.svg` is still the Vite logo. No spec needed |
-| follow-up | Harness hardening | Harness | Add a Bash `PreToolUse` guard that denies `git checkout`, `restore`, `stash`, `reset` and `clean`, and writes outside a role's paths, for subagents (the T-08 incident: a destructive git command bypassed the role boundaries; `path-guard.sh` covers only the file tools). Then document it in `docs/harness-guide.md` and `docs/agent-contracts.md` |
+| follow-up | Harness hardening | Harness | Add a Bash `PreToolUse` guard that denies `git checkout`, `restore`, `stash`, `reset` and `clean`, and writes outside a role's paths, for subagents (the T-08 incident: a destructive git command bypassed the role boundaries; `path-guard.sh` covers only the file tools). Also find how the spec 005 T-03 reviewer wrote `.claude/agent-memory/reviewer/*.md` while `REVIEWER_WRITABLE` was only `specs/*/review.md` (earlier reviewers in the same build were blocked from that path), and close that gap or document it as intended. Then document it in `docs/harness-guide.md` and `docs/agent-contracts.md` |
 | later | E2E smoke (Playwright), OpenAPI → TS types, auth, deployment | — | Each needs an ADR |
 
 ## Seed for spec 001
