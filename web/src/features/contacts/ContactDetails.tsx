@@ -16,9 +16,7 @@ export function ContactDetails({ contact }: { contact: Contact }) {
   return (
     <dl className={styles.details}>
       {FIELDS.flatMap(({ label, value }) => [
-        <dt key={`${label}-term`}>
-          {label}
-        </dt>,
+        <dt key={`${label}-term`}>{label}</dt>,
         <dd key={`${label}-value`}>{value(contact) ?? NOT_SET}</dd>,
       ])}
     </dl>

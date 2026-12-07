@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
-import type { UseQueryResult } from '@tanstack/react-query'
-import { apiGet } from '../../api/client'
-import type { PagedResponse, Todo } from '../../api/types'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
+import { apiGet, apiPost } from '../../api/client'
+import type { CreateTodoRequest, PagedResponse, Todo } from '../../api/types'
 
 export const CONTACT_TODOS_PAGE_SIZE = 100
 
@@ -22,5 +22,19 @@ export function useContactTodos(
         `/api/contacts/${encodeURIComponent(contactId)}/todos?page=1&pageSize=${CONTACT_TODOS_PAGE_SIZE}`,
         { signal },
       ),
+  })
+}
+
+export function useCreateTodo(
+  contactId: string,
+): UseMutationResult<Todo, Error, CreateTodoRequest> {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: CreateTodoRequest) => apiPost<Todo>('/api/todos', request),
+    // The route id, not the response's contactId, so the key matches useContactTodos.
+    // Not awaited: a hung reload must not keep the form in "Adding…" after the to-do was created.
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: todoKeys.byContact(contactId) })
+    },
   })
 }

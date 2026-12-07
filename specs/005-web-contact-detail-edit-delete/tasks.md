@@ -169,7 +169,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `T/todoFormRules.ts`, `lib/validationMessages.ts` (`INVALID_DATE`), `T/AddTodoForm.tsx` (+ `.module.css`), `T/ContactTodosSection.tsx`
   - **Done when:** the ACs pass; the form has `noValidate` and reads `validity.badInput` from the Due date input at submit; `onSubmit` doesn't POST yet. The suite, lint, typecheck, and build are green.
 
-- [ ] T-11: Add a to-do: send, adding state, success
+- [x] T-11: Add a to-do: send, adding state, success — done 2026-12-07: useCreateTodo (no retry, reload not awaited), toCreateTodoRequest, todoAddedNotice, lib/useNoticeHere; 10 tests incl. form-before-list guard and uppercase-GUID route; review APPROVE, should-fix applied (held-reload test, reload not awaited) + nits (imports, defensive-guard comment, ContactDetails formatting)
   - **ACs:** AC-024, AC-025, AC-026
   - **Depends on:** T-10
   - **Tests (test-writer):**

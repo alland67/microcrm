@@ -21,6 +21,13 @@ export type CreateContactRequest = {
   notes: string | null
 }
 
+export type CreateTodoRequest = {
+  title: string
+  notes: string | null
+  dueDate: string | null
+  contactId: string
+}
+
 export type Todo = {
   id: string
   title: string

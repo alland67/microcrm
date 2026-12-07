@@ -399,3 +399,47 @@
 - No behavior beyond the in-scope ACs, and no new dependency.
 - After a client-valid submit, `hasFailedSubmit` stays `true`, so fields keep revalidating as they change. That matches `ContactForm` and the plan ("after the first failed submit"). T-11 resets it on 201.
 - If the Due date error came from `badInput` and the owner then clears the partial entry, the value stays `''`, so no `change` fires and the error stays until the next submit. That's acceptable: AC-030 only requires removal once the field "satisfies its rules" through an edit the browser reports.
+
+## T-11: 2026-12-07: APPROVE
+
+**Checks:** `npm --prefix web test`: 438 passed (438) · lint (oxlint): pass · typecheck (`tsc -b`): pass · `prettier --check src`: one warning, in `features/contacts/ContactDetails.tsx` (pre-existing from T-04, not touched here; Nit 4). The backend wasn't touched and its suite wasn't re-run.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-024 | `sends one POST with the trimmed title, due date and this contact id [AC-024]`; `sends dueDate null when only a title is entered [AC-024]`; `toCreateTodoRequest` unit tests (trim, `notes: null`, blank and spaces-only due date → `null`) | yes. The exact body is asserted with `toEqual`, and "one" is pinned by `toHaveLength(1)` |
+| AC-025 | `shows a disabled Adding… button and sends no second POST on a second click or Enter [AC-025]` | yes. The POST is held by a `deferred`. Second click and Enter in Title are both tried, and the count is re-checked after release |
+| AC-026 | `clears the form, focuses Title, announces the returned title, refetches and lists the new item [AC-026]` (the 201 returns `CALL BACK` for typed `Call back`; it asserts exactly one to-dos GET after the POST, the item in the list, empty fields, focus, no `aria-invalid`/alert, and `Add to-do` enabled); `lists the new item when the route holds an uppercase GUID and the API returns the lowercase id [AC-026]` | yes |
+| AC-020 (order guard, owner request) | `places the Add a to-do form before the to-dos list [AC-020]` | yes. It pins the 2026-12-07 plan amendment |
+
+**Mutation checks** (scratch copy of `web/` with `node_modules` symlinked, then deleted; the repo wasn't touched):
+| Mutation | Result |
+|---|---|
+| drop `disabled={createTodo.isPending}` | killed (AC-025) |
+| drop `setFocusRequest({ field: 'title' })` on success | killed (AC-026) |
+| invalidate `todoKeys.byContact(created.contactId)` (API id) instead of the route id | killed by the uppercase-GUID test (no second GET on the uppercase path, so the item never appears) |
+| drop `\|\| createTodo.isPending` from the submit guard | **survives** (Nit 2) |
+
+**Probes** (scratch-only tests, deleted):
+- **`useNoticeHere`:** from `/contacts/{id}?x=1` with an entry state of `Contact "A" created.`, after a successful add the location is the same pathname with `search` `?x=1` and the state `{ notice: 'To-do "Call back" added.' }`. The earlier created-notice is replaced, which is what we want. Going back afterwards doesn't land on a second copy of the page, so no history entry was added. Adding a second to-do with the same title gives a **new** `<p>` node in Notifications (new `location.key`, keyed per T-03), so a repeat is re-announced. Focus stays on Title after the navigation's re-render. `ContactDetailPage` isn't remounted (same route element, same `:id`), so the contact and to-dos queries aren't disturbed, and the T-05/T-09/T-21 branches are untouched. The hash isn't preserved, but the plan specifies `{ pathname, search }` and the detail page has no hash. AC-005 still holds by construction: any other navigation makes a location without the state.
+- **Failed POST today (no onError until T-12):** a 500 leaves the button back at `Add to-do`, enabled, and the Title value is kept. Nothing crashes, and there's no unhandled rejection (`mutate` catches). The error isn't shown yet, which is T-12's scope (AC-029).
+- **Refetch held after the 201:** the button stays `Adding…`, Title keeps its value, and the notice isn't shown until the to-dos GET answers. See Should-fix 1.
+
+**Double-submit (AC-025):** in practice the protection is the disabled button. A disabled default button blocks a second click, and the HTML spec blocks implicit submission (Enter) when the form's default button is disabled. user-event follows the same rule, which is why the `isPending` guard in `handleSubmit` is never reached. React flushes discrete events synchronously, so a second click sees the re-rendered disabled button. The guard reads the render-time `isPending`, so it adds no protection within a single tick either. It's robust enough for the AC.
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Should-fix | implementer | web/src/features/todos/useTodos.ts:35 | The hook-level `onSuccess` **returns** the `invalidateQueries` promise. TanStack v5 awaits that before the mutation settles, so after the 201 the button stays `Adding…` (disabled), and the per-call `onSuccess` (clear form, focus, notice) waits until the to-dos refetch finishes. I confirmed this with a probe that held the GET. With the production client, a failing GET adds a retry (1 s delay) before the success feedback appears. A hung GET keeps the form in `Adding…` with the typed values indefinitely, though the to-do was created. The owner may then reload and add it again, which creates a duplicate. AC-025 ties the adding state to the add request being in progress, and AC-026 ties the reset and notice to the 201. Both currently also depend on a second, unrelated request. | Don't await the refetch: `onSuccess: () => { void queryClient.invalidateQueries(...) }`. Add a comment saying the success UI must not wait on the list refetch. Optionally, the test-writer adds a case where the post-201 to-dos GET is held: the form is empty, the notice is shown, and `Add to-do` is enabled while the GET is pending. The item appears after release. If the owner prefers the current "notice and new item arrive together" behavior, record it in the plan instead. |
+| 2 | Nit | implementer | web/src/features/todos/AddTodoForm.tsx:61 | `\|\| createTodo.isPending` is unreachable through the UI (see "Double-submit"), and no test needs it (mutant survives). It's production code without a failing test that demands it. | Either drop it, or keep it with a one-line comment saying it's defensive only. |
+| 3 | Nit | implementer | web/src/features/todos/AddTodoForm.tsx:4-16 | There are two separate imports from `./todoFormRules` (lines 11 and 13), and the new imports are appended out of the file's grouping order. | Merge `toCreateTodoRequest` into the existing import block. |
+| 4 | Nit | implementer | web/src/features/contacts/ContactDetails.tsx | `prettier --check` flags it. This is pre-existing from T-04 and not touched by T-11. | Run `scripts/format-file.sh` on it in a `chore(005)` or the next task that touches contacts. |
+| 5 | Nit | test-writer | web/src/features/todos/ContactTodosSection.add.test.tsx:164 | In `serveTodosAround`, `contactId` is only used as the default for `getPath`. In the uppercase test the lowercase value passed is unused, which reads as if it mattered. | Optional: take just the path (`serveTodosAround(path, before, after)`). |
+
+**Notes:**
+- Invalidation and the POST body both use the route `id` (`ContactDetailPage.tsx:43` → `AddTodoForm` → `useCreateTodo(contactId)`). The body's `contactId` may therefore be uppercase or N-format on such URLs, which is fine because the backend `Guid.TryParse`s it. This resolves T-10 Should-fix 1.
+- The notice uses `created.title` (the API's), as pinned by the different-case 201.
+- T-10 Should-fix 2's extra `isValidDateOnly` rows are present in `todoFormRules.test.ts`.
+- Security: no `dangerouslySetInnerHTML`. The notice text is rendered as a React text node, so a title containing markup is inert. Nothing is logged, and no new dependency was added.
+- No behavior beyond AC-024 to AC-026. `onError` is correctly left for T-12.
+- Only spec 005 test files changed, so there's no spec-004 whitelist concern.

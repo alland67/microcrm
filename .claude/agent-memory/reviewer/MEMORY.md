@@ -5,3 +5,4 @@
 - [TanStack pending reset](feedback_tanstack_pending_reset.md) — no-data refetch clears error: `|| isError` clauses untested, 404 screens flicker
 - [Route id vs API id](project_route_id_vs_api_id.md) — cache keys use route :id; contact.data.id misses on uppercase/N-format GUID URLs
 - [Plan case lists leave mutants](feedback_plan_mutation_lists.md) — mutate every validator bound/anchor; plan-listed cases missed day 00, ^ anchor
+- [Awaited invalidation](project_awaited_invalidation.md) — onSuccess returning invalidateQueries promise keeps isPending and delays success UI until refetch

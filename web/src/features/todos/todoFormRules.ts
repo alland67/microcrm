@@ -1,3 +1,4 @@
+import type { CreateTodoRequest } from '../../api/types'
 import { INVALID_DATE, REQUIRED, maxLengthMessage } from '../../lib/validationMessages'
 
 export type TodoFormField = 'title' | 'dueDate'
@@ -56,4 +57,9 @@ export function validateTodoForm(
     if (error) errors[field] = error
   }
   return errors
+}
+
+export function toCreateTodoRequest(values: TodoFormValues, contactId: string): CreateTodoRequest {
+  const dueDate = values.dueDate.trim()
+  return { title: values.title.trim(), notes: null, dueDate: dueDate || null, contactId }
 }

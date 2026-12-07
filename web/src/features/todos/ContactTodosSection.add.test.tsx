@@ -1,6 +1,7 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
+import type { Todo } from '../../api/types'
 import { App } from '../../App'
 import { deferred } from '../../test/deferred'
 import { serveContact } from '../../test/msw/contactHandlers'
@@ -156,5 +157,209 @@ describe('ContactTodosSection: add form client validation', () => {
 
     expect(screen.queryByText(REQUIRED)).not.toBeInTheDocument()
     expect(title).not.toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+/** Serves the contact's to-dos: `before` until a POST has been answered, then `after`. */
+function serveTodosAround(getPath: string, before: Todo[], after: Todo[]) {
+  let added = false
+  const counter = { gets: 0 }
+  server.use(
+    http.get(`/api/contacts/${getPath}/todos`, () => {
+      counter.gets += 1
+      return HttpResponse.json(todosPage(added ? after : before))
+    }),
+  )
+  return {
+    counter,
+    markAdded: () => {
+      added = true
+    },
+  }
+}
+
+function todoGets(requests: ReturnType<typeof recordRequests>) {
+  return requests.filter(
+    (r) => r.method === 'GET' && /\/api\/contacts\/[^/]+\/todos$/.test(r.url.pathname),
+  )
+}
+
+describe('ContactTodosSection: add form document order', () => {
+  it('places the Add a to-do form before the to-dos list [AC-020]', async () => {
+    const contact = aContact()
+    serveContact(contact, { todos: [aTodo({ title: 'Call back' })] })
+    renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    const list = await screen.findByRole('list', { name: 'To-dos' })
+
+    const form = screen.getByRole('form', { name: 'Add a to-do' })
+    expect(form.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+describe('ContactTodosSection: add form sending', () => {
+  it('sends one POST with the trimmed title, due date and this contact id [AC-024]', async () => {
+    const { contact, user } = await renderEmptyDetail()
+    const requests = recordRequests()
+    server.use(
+      http.post('/api/todos', () =>
+        HttpResponse.json(aTodo({ title: 'Call back', contactId: contact.id }), { status: 201 }),
+      ),
+    )
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), '  Call back  ')
+    await user.type(screen.getByLabelText('Due date'), '2026-03-01')
+
+    await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+
+    await waitFor(() => expect(posts(requests)).toHaveLength(1))
+    await waitFor(() => expect(posts(requests)[0]?.body).toBeDefined())
+    expect(posts(requests)[0]?.body).toEqual({
+      title: 'Call back',
+      notes: null,
+      dueDate: '2026-03-01',
+      contactId: contact.id,
+    })
+  })
+
+  it('sends dueDate null when only a title is entered [AC-024]', async () => {
+    const { contact, user } = await renderEmptyDetail()
+    const requests = recordRequests()
+    server.use(
+      http.post('/api/todos', () =>
+        HttpResponse.json(aTodo({ title: 'Call back', contactId: contact.id }), { status: 201 }),
+      ),
+    )
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Call back')
+
+    await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+
+    await waitFor(() => expect(posts(requests)).toHaveLength(1))
+    await waitFor(() => expect(posts(requests)[0]?.body).toBeDefined())
+    expect(posts(requests)[0]?.body).toEqual({
+      title: 'Call back',
+      notes: null,
+      dueDate: null,
+      contactId: contact.id,
+    })
+  })
+})
+
+describe('ContactTodosSection: add form while adding', () => {
+  it('shows a disabled Adding… button and sends no second POST on a second click or Enter [AC-025]', async () => {
+    const { contact, user } = await renderEmptyDetail()
+    const requests = recordRequests()
+    const gate = deferred()
+    server.use(
+      http.post('/api/todos', async () => {
+        await gate.promise
+        return HttpResponse.json(aTodo({ title: 'Call back', contactId: contact.id }), {
+          status: 201,
+        })
+      }),
+    )
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    await user.type(title, 'Call back')
+
+    await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+
+    const adding = await screen.findByRole('button', { name: 'Adding…' })
+    expect(adding).toBeDisabled()
+    await user.click(adding)
+    await user.type(title, '{Enter}')
+    await waitFor(() => expect(posts(requests)).toHaveLength(1))
+    expect(posts(requests)).toHaveLength(1)
+    gate.resolve()
+    await screen.findByRole('button', { name: 'Add to-do' })
+    expect(posts(requests)).toHaveLength(1)
+  })
+})
+
+describe('ContactTodosSection: add form success', () => {
+  it('clears the form, focuses Title, announces the returned title, refetches and lists the new item [AC-026]', async () => {
+    const { contact, user } = await renderEmptyDetail()
+    const requests = recordRequests()
+    const created = aTodo({ title: 'CALL BACK', contactId: contact.id })
+    const todos = serveTodosAround(contact.id, [], [created])
+    server.use(
+      http.post('/api/todos', () => {
+        todos.markAdded()
+        return HttpResponse.json(created, { status: 201 })
+      }),
+    )
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    await user.type(title, 'Call back')
+    await user.type(screen.getByLabelText('Due date'), '2026-03-01')
+
+    await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+
+    const region = screen.getByRole('status', { name: 'Notifications' })
+    expect(await within(region).findByText('To-do "CALL BACK" added.')).toBeInTheDocument()
+    const list = await screen.findByRole('list', { name: 'To-dos' })
+    expect(within(list).getByText('CALL BACK')).toBeInTheDocument()
+    expect(title).toHaveValue('')
+    expect(screen.getByLabelText('Due date')).toHaveValue('')
+    expect(title).toHaveFocus()
+    expect(title).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add to-do' })).toBeEnabled()
+    expect(todoGets(requests)).toHaveLength(1)
+  })
+
+  it('clears the form, focuses Title, shows the notice and re-enables the button while the to-dos reload is held [AC-025] [AC-026]', async () => {
+    const { contact, user } = await renderEmptyDetail()
+    const created = aTodo({ title: 'CALL BACK', contactId: contact.id })
+    const gate = deferred()
+    let gets = 0
+    server.use(
+      http.get(`/api/contacts/${contact.id}/todos`, async () => {
+        gets += 1
+        await gate.promise
+        return HttpResponse.json(todosPage([created]))
+      }),
+      http.post('/api/todos', () => HttpResponse.json(created, { status: 201 })),
+    )
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    await user.type(title, 'Call back')
+    await user.type(screen.getByLabelText('Due date'), '2026-03-01')
+
+    await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+
+    const region = screen.getByRole('status', { name: 'Notifications' })
+    expect(await within(region).findByText('To-do "CALL BACK" added.')).toBeInTheDocument()
+    await waitFor(() => expect(gets).toBe(1))
+    expect(title).toHaveValue('')
+    expect(screen.getByLabelText('Due date')).toHaveValue('')
+    expect(title).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Add to-do' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Adding…' })).not.toBeInTheDocument()
+
+    gate.resolve()
+
+    const list = await screen.findByRole('list', { name: 'To-dos' })
+    expect(within(list).getByText('CALL BACK')).toBeInTheDocument()
+  })
+
+  it('lists the new item when the route holds an uppercase GUID and the API returns the lowercase id [AC-026]', async () => {
+    const lower = '0190a1b2-c3d4-7e5f-8a6b-abcdef012345'
+    const upper = lower.toUpperCase()
+    const contact = aContact({ id: lower })
+    const created = aTodo({ title: 'Call back', contactId: lower })
+    server.use(http.get(`/api/contacts/${upper}`, () => HttpResponse.json(contact)))
+    const todos = serveTodosAround(upper, [], [created])
+    server.use(
+      http.post('/api/todos', () => {
+        todos.markAdded()
+        return HttpResponse.json(created, { status: 201 })
+      }),
+    )
+    const { user } = renderWithProviders(<App />, { route: `/contacts/${upper}` })
+    await screen.findByText('No to-dos for this contact yet.')
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Call back')
+
+    await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+
+    const list = await screen.findByRole('list', { name: 'To-dos' })
+    expect(within(list).getByText('Call back')).toBeInTheDocument()
+    expect(todos.counter.gets).toBe(2)
   })
 })

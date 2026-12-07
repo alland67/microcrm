@@ -9,11 +9,11 @@ import styles from './ContactTodosSection.module.css'
 type TodosBodyProps = { todos: UseQueryResult<PagedResponse<Todo>, Error> }
 type ContactTodosSectionProps = TodosBodyProps & { contactId: string }
 
-export function ContactTodosSection({ todos }: ContactTodosSectionProps) {
+export function ContactTodosSection({ todos, contactId }: ContactTodosSectionProps) {
   return (
     <section>
       <h2>To-dos</h2>
-      <AddTodoForm />
+      <AddTodoForm contactId={contactId} />
       <TodosBody todos={todos} />
     </section>
   )

@@ -1,21 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import fieldErrorStyles from '../../components/FieldError.module.css'
+import { useNoticeHere } from '../../lib/useNoticeHere'
 import {
   TODO_FORM_FIELDS,
+  toCreateTodoRequest,
   validateTodoField,
   validateTodoForm,
   type TodoFieldErrors,
   type TodoFormField,
   type TodoFormValues,
 } from './todoFormRules'
+import { todoAddedNotice } from './todoText'
+import { useCreateTodo } from './useTodos'
 import styles from './AddTodoForm.module.css'
 
 const LABELS: Record<TodoFormField, string> = { title: 'Title', dueDate: 'Due date' }
 
 const EMPTY_VALUES: TodoFormValues = { title: '', dueDate: '' }
 
-export function AddTodoForm() {
+export function AddTodoForm({ contactId }: { contactId: string }) {
+  const createTodo = useCreateTodo(contactId)
+  const showNotice = useNoticeHere()
   const [values, setValues] = useState<TodoFormValues>(EMPTY_VALUES)
   const [errors, setErrors] = useState<TodoFieldErrors>({})
   // Fields are only re-checked as they change once a submit has failed.
@@ -52,7 +58,17 @@ export function AddTodoForm() {
       setHasFailedSubmit(true)
       setFocusRequest({ field: firstInvalid })
     }
-    // Sending the valid form arrives in T-11.
+    // The disabled button already blocks a second submit; this guard is defensive.
+    if (firstInvalid || createTodo.isPending) return
+    createTodo.mutate(toCreateTodoRequest(values, contactId), {
+      onSuccess: (created) => {
+        setValues(EMPTY_VALUES)
+        setErrors({})
+        setHasFailedSubmit(false)
+        setFocusRequest({ field: 'title' })
+        showNotice(todoAddedNotice(created.title))
+      },
+    })
   }
 
   return (
@@ -92,7 +108,9 @@ export function AddTodoForm() {
         )
       })}
       <div>
-        <button type="submit">Add to-do</button>
+        <button type="submit" disabled={createTodo.isPending}>
+          {createTodo.isPending ? 'Adding…' : 'Add to-do'}
+        </button>
       </div>
     </form>
   )

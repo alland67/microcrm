@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isValidDateOnly, validateTodoForm } from './todoFormRules'
+import { isValidDateOnly, toCreateTodoRequest, validateTodoForm } from './todoFormRules'
 
 const REQUIRED = 'Required.'
 const INVALID_DATE = 'Must be a valid date in YYYY-MM-DD format.'
@@ -88,6 +88,28 @@ describe('validateTodoForm: due date', () => {
     expect(validateTodoForm({ title: '', dueDate: '2026-02-30' }, false)).toEqual({
       title: REQUIRED,
       dueDate: INVALID_DATE,
+    })
+  })
+})
+
+describe('toCreateTodoRequest', () => {
+  const contactId = '0190a1b2-c3d4-7e5f-8a6b-abcdef012345'
+
+  it('trims the title, sends notes as null and passes the due date and contact id [AC-024]', () => {
+    expect(
+      toCreateTodoRequest({ title: '  Call back ', dueDate: '2026-03-01' }, contactId),
+    ).toEqual({ title: 'Call back', notes: null, dueDate: '2026-03-01', contactId })
+  })
+
+  it.each([
+    ['empty', ''],
+    ['spaces only', '   '],
+  ])('sends dueDate null when the due date is %s [AC-024]', (_label, dueDate) => {
+    expect(toCreateTodoRequest({ title: 'Call back', dueDate }, contactId)).toEqual({
+      title: 'Call back',
+      notes: null,
+      dueDate: null,
+      contactId,
     })
   })
 })

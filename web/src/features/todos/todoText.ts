@@ -7,3 +7,7 @@ export function todoCountText(shown: number, totalCount: number): string {
 export function dueText(dueDate: string | null): string | null {
   return dueDate === null ? null : `Due ${dueDate}`
 }
+
+export function todoAddedNotice(title: string): string {
+  return `To-do "${title}" added.`
+}
