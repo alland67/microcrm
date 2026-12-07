@@ -24,7 +24,8 @@ export function NewContactPage() {
         onSubmit={(values) =>
           createContact.mutate(toCreateContactRequest(values), {
             onSuccess: (created) =>
-              navigate('/contacts', {
+              navigate(`/contacts/${encodeURIComponent(created.id)}`, {
+                replace: true,
                 state: noticeState(createdNotice(contactDisplayName(created))),
               }),
           })

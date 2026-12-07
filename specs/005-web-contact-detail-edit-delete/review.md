@@ -209,3 +209,37 @@
 **Notes:**
 - Security: no new input paths. The id is encoded into the path, and link text is React-escaped display text.
 - No extra behavior beyond AC-001/AC-003, and no new dependency (`react-router` already in use).
+
+## T-07: 2026-12-07: APPROVE
+
+**Scope reviewed:** uncommitted working tree on `feat/005-web-contact-detail-edit-delete` against ce21532: `web/src/features/contacts/NewContactPage.tsx` (3 lines), `NewContactPage.test.tsx` (spec 004 rewrites), tasks.md `[~]`. `.vscode/` is still untracked and not part of this task.
+
+**Checks:** `FRONTEND_TEST_CMD` pass, 365/365 (17 files) · web lint (oxlint) pass · `TYPECHECK_CMD` (`tsc -b`) pass. No backend files changed; not rerun (orchestrator is running the full `TEST_CMD`/`LINT_CMD`).
+
+**Spec 004 test edits vs. the whitelist (plan items 4 and 5):** I checked `git diff` of `NewContactPage.test.tsx` hunk by hunk. No other test file changed (`git diff --stat`).
+- Item 4: the five tests are rewritten under the names given in T-07: full-name → `navigates to the new contact's page, replacing the create page, and announces it by full name [AC-052]`; first-name-only, no-notice-before-create, and POST-held → AC-052; loading/stale → `fetches the list again after a create, showing loading rather than a stale table [AC-053]`. The describe titles change to match. The AC-053 test keeps T-06's owner-approved `findByRole('cell', { name: /Lovelace/ })`. It drops the old "created" notice assertion, which belonged to the list landing that AC-052 replaces, and AC-052 tests cover the notice now. It adds a `main`-scoped `Loading contacts…` status check (stronger).
+- Item 5: the AC-044 retry-success test changes only the expected `pathname` to `/contacts/${NEW_ID}` and adds the `serveContact` registration. Its alert, POST-count and notice assertions are unchanged.
+- Test-side helpers: `renderAt` drops the unused `ui` param (closes the T-03 leftover). `findConfirmation` now looks only inside the `Notifications` region. Before, any ancestor with `[role="status"]` counted, so this is stricter. New helpers: `NEW_ID` (equal to the id from the default and `holdCreate` handlers), `serveCreated`, `notifications()`, and the `serveContact` import. Nothing else in the file changed, and no assertion was weakened.
+- Spec 004 AC-047 Cancel tests are in `NewContactPage.validation.test.tsx` (lines 255, 268, 282), which is untouched. They pass.
+
+**Production change vs. plan:** `navigate(`/contacts/${encodeURIComponent(created.id)}`, { replace: true, state: noticeState(createdNotice(contactDisplayName(created))) })` matches AC-052 and the plan's encoding and notice rules. The cache row "Create succeeds (hook onSuccess, unchanged) → `removeQueries(contactKeys.all)`, then navigate" is followed. The hook-level `onSuccess` runs before the per-call one, so the removal happens before navigation.
+- **Detail queries removed too.** The removal can't cause a double fetch or a flash on the new page. It runs synchronously before `navigate`, while only the create page is mounted, and the create page observes no contact query. `['contacts', 'detail', NEW_ID]` doesn't exist yet. The detail page then mounts with no cache, shows `Loading contact…` once (rule 2), and sends one GET. The only other effect is that a detail entry left from an earlier visit gets dropped. That costs at most a loading state on a later revisit, which is correct for a just-changed dataset and is what the plan accepts.
+- **AC-053 test is not vacuous.** The test `QueryClient` keeps the default `gcTime` (5 min), so without `removeQueries` the `[Babbage]` page would still be cached. `ContactsPage` shows data while `isFetching && data`, so the table would render and the "no table" / "no Babbage" assertions would fail.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-052 (destination, replace, full-name notice) | `navigates to the new contact's page, replacing the create page, and announces it by full name [AC-052]` | yes. Notice inside the `Notifications` region, exact pathname, detail heading, then `goBack()` returns to `/contacts?search=zed&page=2`. A push would land on `/contacts/new`, so this pins `replace` |
+| AC-052 (display name, first name only) | `names a first-name-only contact by first name alone [AC-052]` | yes for the name. The destination is not asserted (Nit 1) |
+| AC-052 (no notice early) | `shows no created notice before any create [AC-052]`; `stays on the create page and shows no confirmation while the POST is held [AC-052]` | yes. The empty-region check is a guard (it passed at RED, as expected). The held test checks pathname `/contacts/new` and an empty region before release, then the notice and the detail pathname after |
+| AC-053 | `fetches the list again after a create, showing loading rather than a stale table [AC-053]` | yes. Two list GETs, loading in `main`, no table, no stale row, then both rows |
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Nit | test-writer | web/src/features/contacts/NewContactPage.test.tsx (Cher test, ~line 298) | It asserts only the notice text, so it passed at RED against the old list landing. It matches the T-07 task text, and the full-name, held and AC-044 tests all pin the `/contacts/${NEW_ID}` destination, so AC-052 is covered. The test just doesn't prove much about AC-052 on its own. | Optional: add `expect(getLocation().pathname).toBe(`/contacts/${NEW_ID}`)` (and/or the `Cher` heading). |
+| 2 | Nit | test-writer | NewContactPage.tsx:27 | `encodeURIComponent(created.id)` has no test (ids are GUIDs). Same as T-06 Nit 1. | Optional; defer with T-06 Nit 1. |
+
+**Notes:**
+- Security: no new input paths. The id comes from the API response and is encoded into the path, and the notice is React-escaped text.
+- No extra behavior beyond AC-052/AC-053, and no new dependency.

@@ -114,7 +114,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `C/ContactsTable.tsx`
   - **Done when:** the ACs pass; spec 004 table tests (cell text, column order) still pass unchanged. The suite, lint, typecheck, and build are green.
 
-- [ ] T-07: Create lands on the new contact's page; the list is fetched again
+- [x] T-07: Create lands on the new contact's page; the list is fetched again — done 2026-12-07: create navigates (replace) to /contacts/{id} with the created notice; spec 004 AC-045/AC-046 tests rewritten as AC-052/AC-053 (plan items 4–5) + AC-044 pathname; review APPROVE (nits deferred: Cher test pathname, encoding test)
   - **ACs:** AC-052, AC-053
   - **Depends on:** T-03, T-04
   - **Tests (test-writer):** `C/NewContactPage.test.tsx` (rewritten tests, plan items 4 and 5; nothing else in the file changes):
