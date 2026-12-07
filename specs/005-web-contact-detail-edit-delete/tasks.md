@@ -299,6 +299,17 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `C/useContacts.ts` (`useDeleteContact`), `C/DeleteContactDialog.tsx`, `C/contactNotices.ts` (`deletedNotice`), `C/ContactDetailPage.tsx`
   - **Done when:** the ACs pass; navigation happens before the cache removals in one synchronous callback (plan table). The suite, lint, typecheck, and build are green.
 
+- [ ] T-21: Contact not found stays through focus and reconnect refetches (T-09 review, Should-fix 2; plan amendment 2026-12-07)
+  - **ACs:** AC-008, AC-018
+  - **Depends on:** T-09 (T-05 for the contact-404 state). Doesn't touch T-20's delete cache rules (see the plan amendment).
+  - **Tests (test-writer):** trigger focus with `focusManager.setFocused(true)` and reconnect with `onlineManager.setOnline(false)` then `setOnline(true)`, both from `@tanstack/react-query` inside `act`. Restore both with `onTestFinished` (`focusManager.setFocused(undefined)`, `onlineManager.setOnline(true)`). Run each page test as an `it.each` over `focus` and `reconnect`.
+    - `lib/queryClient.test.tsx` (extended): `refetchUnlessNotFound` unit table. `false` for a 404 `ApiError`. `true` for `error: null`, a 400, 409 and 500 `ApiError`, a network-failure `ApiError` (status `null`), and a plain `Error` [AC-008, AC-018].
+    - `C/ContactDetailPage.test.tsx` (extended): the contact GET answers a 404 problem first and holds every later request (`deferred()`). After `Contact not found` shows, trigger the event, then let pending timers and promises flush (for example `await act(() => new Promise((r) => setTimeout(r, 0)))`) so a refetch, if one were sent, would have rendered. Then assert all of the following: the `Contact not found` heading and `Go to contacts` link still show; there's no `Loading contact…` status in `main`; there's no `Edit` link, no `Delete contact` button and no `alert`; exactly one `GET /api/contacts/{id}` is recorded [AC-008].
+    - `T/ContactTodosSection.test.tsx` (extended): the contact GET answers `Ada Lovelace` first and holds the next request. The to-dos GET answers a 404 problem first and holds any later request. After `Contact not found` shows, trigger the event and wait until a second `GET /api/contacts/{id}` is recorded, which proves the event reached the queries. Then assert: `Contact not found` and `Go to contacts` still show; there's no `Ada Lovelace` heading, no `Edit` link, no `Delete contact` button, no `To-dos` heading and no `Loading to-dos…`; exactly one to-dos GET is recorded. Release the held contact GET with `Ada Lovelace` and assert `Contact not found` still shows and no `Ada Lovelace` heading appears [AC-018].
+    - Every test above is expected to fail at RED for the right reason: the unit test because `refetchUnlessNotFound` doesn't exist yet; the page tests because the refetch is sent and the contact or loading state replaces Contact not found while it's held. No guards are expected; report any test that passes at RED.
+  - **Likely source files:** `lib/queryClient.ts` (`refetchUnlessNotFound`), `C/useContacts.ts` (`useContact`), `T/useTodos.ts` (`useContactTodos`)
+  - **Done when:** the ACs pass; both hooks set `refetchOnWindowFocus` and `refetchOnReconnect` to `refetchUnlessNotFound`; `shouldRetryQuery`, `createQueryClient()` and the page rendering rules are unchanged; no new dependency. Each of these mutants fails at least one test: applying the predicate to only one hook, to only one of the two options, or a predicate that returns `false` for any error. The suite, lint, typecheck, and build are green.
+
 ## FINAL (reviewer)
 - Full `TEST_CMD`, `LINT_CMD`, `TYPECHECK_CMD`, and `BUILD_CMD` pass.
 - Inspection (NFR-001, NFR-002, NFR-003, NFR-005, NFR-006):
@@ -326,7 +337,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
 | AC-005 | T-03 | `components/AppLayout.test.tsx` |
 | AC-006 | T-04 | `C/ContactDetailPage.test.tsx` |
 | AC-007 | T-04 | `C/ContactDetailPage.test.tsx` |
-| AC-008 | T-05 (client basis T-01) | `C/ContactDetailPage.test.tsx`, `api/client.test.ts` |
+| AC-008 | T-05 (client basis T-01), T-21 (focus/reconnect) | `C/ContactDetailPage.test.tsx`, `api/client.test.ts`, `lib/queryClient.test.tsx` |
 | AC-009 | T-05 | `C/ContactDetailPage.test.tsx` |
 | AC-010 | T-05 | `C/ContactDetailPage.test.tsx` |
 | AC-011 | T-04 | `C/ContactDetailPage.test.tsx` |
@@ -336,7 +347,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
 | AC-015 | T-09 | `T/ContactTodosSection.test.tsx` |
 | AC-016 | T-09 | `T/ContactTodosSection.test.tsx` |
 | AC-017 | T-09 | `T/ContactTodosSection.test.tsx` |
-| AC-018 | T-09 | `T/ContactTodosSection.test.tsx` |
+| AC-018 | T-09, T-21 (focus/reconnect) | `T/ContactTodosSection.test.tsx`, `lib/queryClient.test.tsx` |
 | AC-019 | T-08 | `T/ContactTodosSection.test.tsx` (TZ `it.each`) |
 | AC-020 | T-10 | `T/ContactTodosSection.add.test.tsx` |
 | AC-021 | T-10 | `T/ContactTodosSection.add.test.tsx`, `T/todoFormRules.test.ts` |

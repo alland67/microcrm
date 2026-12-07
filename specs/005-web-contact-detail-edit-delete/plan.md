@@ -1,6 +1,7 @@
 # 005: Web: contact detail, edit, delete, and that contact's to-dos: Technical plan
 
 **Status:** Planned (approved 2026-12-07)
+**Amended 2026-12-07:** owner decision before FINAL (T-09 review, Should-fix 2). A query whose last error is a 404 isn't refetched on window focus or network reconnect. See "Amendment 2026-12-07: a 404 is final for background refetches" and task T-21. No spec change, no new dependency.
 **Spec:** ./spec.md (Approved 2026-12-07; amended the same day with AC-061)
 **ADRs:** ADR-0011 (accessible modal dialog without a dependency), Accepted with this plan (2026-12-07). Builds on ADR-0002 (stack), ADR-0004 (ProblemDetails pipeline), ADR-0006 (message style), ADR-0007 (date-only `dueDate`), ADR-0008 (Unlink on delete), ADR-0010 (React Router, declarative mode).
 
@@ -402,6 +403,34 @@ None. The dialog is hand-rolled (ADR-0011); the notice region, retry policy, and
 - **Section-level toggle alert vs. two concurrent failures.** Only the latest failure shows. Acceptable: the spec has no criterion for concurrent failures.
 - **Retry test duration.** The app client waits 1 s before its one retry; two component tests take about 1 s each. Acceptable; timeouts are raised to 3 s for those queries only.
 - **Spec 004 test edits.** Items 2 and 5 under "Spec 004 test changes" aren't enumerated in the spec. They're direct consequences of Q7 and U4 and keep every assertion's strength; raised for the owner at plan approval.
+
+## Amendment 2026-12-07: a 404 is final for background refetches (T-21)
+**Problem** (T-09 review, Should-fix 2). In TanStack v5, a query with no data that refetches goes back to `pending` with `error: null`. After a to-dos 404 has shown Contact not found (AC-018), a window-focus or reconnect refetch of the to-dos query makes `isNotFound(todos.error)` false. The contact query still holds data, so the page renders the deleted contact's heading, details, Edit, Delete and `Loading to-dos…` until the next 404 arrives. A contact 404 (AC-008) does the same: `Loading contact…` replaces Contact not found while the refetch is in flight. The settled state is correct; the transient state breaks AC-008/AC-018.
+
+**Decision.** Don't refetch a query on focus or reconnect while its last error is a 404. Both `useContact` and `useContactTodos` set:
+```ts
+refetchOnWindowFocus: refetchUnlessNotFound,
+refetchOnReconnect: refetchUnlessNotFound,
+```
+using one pure, exported predicate in `src/lib/queryClient.ts`, next to the retry policy:
+```ts
+export function refetchUnlessNotFound(query: { state: { error: unknown } }): boolean
+// false when isNotFound(query.state.error); otherwise true (TanStack's default for both options)
+```
+A query that hasn't failed, or failed with anything other than a 404, keeps TanStack's default behavior. The options are set per hook, not in `createQueryClient()`, so the test providers (`retry: false`) exercise the same behavior as the app.
+
+**Rejected: remove the contact's queries on a 404.** Removing a query that a mounted observer still uses makes it fetch again at once: a new request and the same `Loading…` flash. Doing it during render or in an effect is also fragile.
+
+**Relation to the T-02 retry policy.** It's the same idea applied to another trigger. `shouldRetryQuery` already treats a 4xx as final for retries; this treats a 404 as final for focus and reconnect. `shouldRetryQuery`, `MAX_QUERY_RETRIES` and `createQueryClient()` don't change, and AC-061's tests are unaffected.
+
+**Relation to the cache rules (T-11, T-14, T-20).** None of the rules in "Query keys and cache rules" change. Explicit invalidations (to-do added, complete/reopen 404) can't fire against a not-found page: the add form and the checkboxes aren't rendered there. Delete (T-20) navigates away first and then removes `contactKeys.all` and `todoKeys.all`, which also drops any cached 404 queries. A later visit to the same address mounts a fresh query, shows `Loading contact…` (AC-006) and asks the API again. `refetchOnMount` is unchanged, so remounting the page (for example from the "Go to contacts" link and Back) asks again too. That's a new visit, and a loading state is correct for it.
+
+**Scope notes.**
+- After a to-dos 404, the contact query (which has data and no error) may still refetch on focus. That's harmless, because page rule 1 stays true while `todos.error` is a 404.
+- The edit page (T-16) uses `useContact`, so its Contact not found state (AC-038) gets the same protection without extra work.
+- Only focus and reconnect are covered. An explicit `refetch()`/`invalidateQueries` of a 404 query still resets it to `pending`; no code path does that while Contact not found is shown.
+
+**Testing.** A unit table for `refetchUnlessNotFound` in `lib/queryClient.test.tsx`. Page tests trigger focus with TanStack's public `focusManager.setFocused(true)` and reconnect with `onlineManager.setOnline(false)` then `setOnline(true)`. These are real library calls, not `vi.mock`, so NFR-001 holds. jsdom has no reliable visibility change, and v5 listens only to `visibilitychange`. Both managers are global singletons: each test restores them with `onTestFinished` (`focusManager.setFocused(undefined)`, `onlineManager.setOnline(true)`).
 
 ## Rollout
 Web only. No API change, no migration, no flag, no new dependency. Rollback is reverting the spec's commits.
