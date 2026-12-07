@@ -1,0 +1,1 @@
+- [Spec test-edit whitelist](project_spec004_test_edits.md) — verify older-spec test edits match plan's whitelist hunk by hunk
