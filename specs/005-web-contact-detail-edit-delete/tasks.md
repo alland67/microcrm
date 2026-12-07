@@ -105,7 +105,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `C/ContactDetailPage.tsx`, `C/ContactNotFound.tsx`, `components/ErrorAlert.tsx` (+ `.module.css`), `C/ContactsPage.tsx`, `C/ContactForm.tsx`
   - **Done when:** the ACs pass; `grep -rn 'role="alert"' web/src --include='*.tsx'` outside tests finds only `ErrorAlert.tsx`. The suite, lint, typecheck, and build are green.
 
-- [ ] T-06: List names open the detail page; Back restores the list
+- [x] T-06: List names open the detail page; Back restores the list — done 2026-12-07: Name cell is a Link to /contacts/{id}; 2 tests; owner-approved spec 004 edit NewContactPage.test.tsx:334 (findByText td → findByRole cell); review APPROVE (nit deferred: href encoding test)
   - **ACs:** AC-001, AC-003
   - **Depends on:** T-04
   - **Tests (test-writer):**

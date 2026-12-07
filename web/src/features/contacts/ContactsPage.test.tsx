@@ -98,6 +98,25 @@ describe('Contacts list page: request and table', () => {
     expect(cells).toEqual(['Cher', '', '', ''])
   })
 
+  it('shows each Name as a link to the contact named by its display name [AC-001]', async () => {
+    const ada = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    const cher = aContact({ firstName: 'Cher', lastName: null })
+    listReturns(contactsPage([ada, cher]))
+
+    renderWithProviders(<App />, { route: '/contacts' })
+
+    const table = await screen.findByRole('table', { name: 'Contacts' })
+    const rows = within(table).getAllByRole('row').slice(1)
+    const adaLink = within(within(rows[0]).getAllByRole('cell')[0]).getByRole('link', {
+      name: 'Ada Lovelace',
+    })
+    expect(adaLink).toHaveAttribute('href', `/contacts/${ada.id}`)
+    const cherLink = within(within(rows[1]).getAllByRole('cell')[0]).getByRole('link', {
+      name: 'Cher',
+    })
+    expect(cherLink).toHaveAttribute('href', `/contacts/${cher.id}`)
+  })
+
   it('shows the total count from the API, plural [AC-007]', async () => {
     listReturns(contactsPage([aContact(), aContact()], { totalCount: 45 }))
 

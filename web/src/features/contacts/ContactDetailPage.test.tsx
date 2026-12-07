@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { App } from '../../App'
 import { deferred } from '../../test/deferred'
 import { serveContact } from '../../test/msw/contactHandlers'
-import { aContact } from '../../test/msw/fixtures'
+import { aContact, contactsPage } from '../../test/msw/fixtures'
 import { problemJson } from '../../test/msw/problems'
 import { recordRequests } from '../../test/msw/requests'
 import { server } from '../../test/msw/server'
@@ -265,5 +265,36 @@ describe('ContactDetailPage', () => {
     expect(screen.queryByRole('heading', { name: 'Ada Lovelace' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete contact' })).not.toBeInTheDocument()
+  })
+
+  it('opens the detail page from a list name and Back restores the search and page [AC-003]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    server.use(
+      http.get('/api/contacts', () =>
+        HttpResponse.json(contactsPage([contact], { page: 2, totalCount: 45 })),
+      ),
+    )
+    serveContact(contact)
+
+    const { user, getLocation, goBack } = renderWithProviders(<App />, {
+      route: '/contacts?search=ada&page=2',
+    })
+
+    await user.click(await screen.findByRole('link', { name: 'Ada Lovelace' }))
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Ada Lovelace' }),
+    ).toBeInTheDocument()
+    expect(getLocation().pathname).toBe(`/contacts/${contact.id}`)
+
+    await goBack()
+
+    expect(await screen.findByRole('table', { name: 'Contacts' })).toBeInTheDocument()
+    expect(getLocation().pathname).toBe('/contacts')
+    expect(getLocation().search).toBe('?search=ada&page=2')
+    expect(screen.getByRole('searchbox', { name: 'Search contacts' })).toHaveValue('ada')
+    expect(
+      within(screen.getByRole('navigation', { name: 'Pagination' })).getByText('Page 2 of 3'),
+    ).toBeInTheDocument()
   })
 })

@@ -331,7 +331,7 @@ describe('Create contact page: the list is fetched again after a create', () => 
 
     second.resolve()
 
-    expect(await screen.findByText(/Lovelace/, { selector: 'td' })).toBeInTheDocument()
+    expect(await screen.findByRole('cell', { name: /Lovelace/ })).toBeInTheDocument()
     expect(screen.getByText(/Babbage/)).toBeInTheDocument()
     expect(listGets(requests)).toHaveLength(2)
   })

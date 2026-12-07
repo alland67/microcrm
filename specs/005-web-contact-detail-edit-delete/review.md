@@ -176,3 +176,36 @@
 **Finding 1: resolved.** `ContactDetailPage.tsx` now follows plan rules 1 to 4 in order: `isNotFound` → `ContactNotFound`; then `isFetching && (!data || isError)` → loading; then `contact.isError` → ErrorAlert with Try again; then `!contact.data` → `null`, which covers the paused/pending-not-fetching state without a false alert; then the contact. The new test `shows the error alert in place of a loaded contact when a refetch fails [AC-009]` loads the contact, switches the handler to a 500 and invalidates the detail query inside `act`. It then asserts the alert text, Try again, and that the heading, Edit link and Delete button are gone. The orchestrator confirmed it failed against the old code for the right reason ("Unable to find role=alert"). The only line removed from the test file is the `@testing-library/react` import, which gained `act`. All other changes add lines, and no spec 004 tests were touched. `role="alert"` still appears only in `ErrorAlert.tsx`.
 
 **AC coverage update:** the "AC-009 (refetch of a loaded contact fails)" row is now covered by that test. No new findings.
+
+## T-06: 2026-12-07: APPROVE
+
+**Scope reviewed:** uncommitted working tree on `feat/005-web-contact-detail-edit-delete` against 1d42114: `web/src/features/contacts/ContactsTable.tsx` (Name cell is a `Link`), `ContactsPage.test.tsx` (+1 test, AC-001), `ContactDetailPage.test.tsx` (+1 test, AC-003, `contactsPage` import), `NewContactPage.test.tsx` (1 line, see below), tasks.md `[~]`. `.vscode/` is still untracked and not part of this task.
+
+**Checks:** `FRONTEND_TEST_CMD` pass, 365/365 (17 files) · web lint (oxlint) pass, no output · `TYPECHECK_CMD` (`tsc -b`) pass. No backend files changed; not rerun (orchestrator is running the full `TEST_CMD`/`LINT_CMD`).
+
+**Spec 004 test edit outside the plan whitelist (owner-approved):**
+- `git diff` of `NewContactPage.test.tsx` is exactly one hunk, one line, at line 334 inside `shows the loading state, not a stale table, while the second GET is held, then the new row [AC-046]` (spec 004 AC-046):
+  `findByText(/Lovelace/, { selector: 'td' })` → `findByRole('cell', { name: /Lovelace/ })`. No other spec 004 test file changed (`git diff --stat`).
+- Cause: AC-001 moves the name text into an `<a>` inside the `<td>`, so the `td` no longer owns the text node and the `selector: 'td'` match fails. That's a direct consequence of AC-001, not a behavior regression.
+- **Owner approval:** the implementer reported BLOCKED on this. The owner explicitly approved this exact one-line change on 2026-12-07 in the build session, as a consequence of AC-001. It is not in plan.md "Spec 004 test changes" items 1 to 7, so this entry is the trace record. The FINAL check "spec 004 test edits are exactly the plan's items 1 to 7" should count this line as an approved addition.
+- **Strength: same.** Both queries require exactly one table cell (`td`, role `cell`) whose content matches `/Lovelace/`, and both throw on zero or multiple matches. The cell's accessible name comes from its content, so the link text counts. The new query is closer to how a user perceives the row. No assertion was removed or loosened. Plan item 4 has T-07 rewrite this whole test against AC-053 anyway.
+
+**Other checks the orchestrator asked for:**
+- Spec 004 table tests (`shows name, email, company and phone as returned in each cell [AC-006]`, `shows empty cells and a first-name-only Name for null values [AC-006]`, column order/headers) are unchanged and green. Cell `textContent` still reads `Ada Lovelace` / `Cher` because the link is the cell's only child.
+- History push: `<Link>` has no `replace`, so it pushes. The AC-003 test starts the `MemoryRouter` with one entry. With `replace`, `navigate(-1)` would have nowhere to go, the address would stay `/contacts/{id}`, and the test would fail. So the test does pin the push.
+- Id encoding: `encodeURIComponent(c.id)` matches the plan's encoding rule. The detail route reads the id through `useParams` (decoded) and re-encodes it for the API (pinned in T-04/T-05). API ids are GUIDs, so encoding is a no-op in practice. No test covers the encoding in the link (see Nit 1).
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-001 | `ContactsPage.test.tsx`: `shows each Name as a link to the contact named by its display name [AC-001]` | yes. It scopes to each row's first cell, gets the link by exact accessible name (`Ada Lovelace`, and `Cher` for first-name-only), and checks `href` `/contacts/{id}` |
+| AC-003 | `ContactDetailPage.test.tsx`: `opens the detail page from a list name and Back restores the search and page [AC-003]` | yes. Starts at `?search=ada&page=2`, clicks the link, sees the detail heading and pathname, then `goBack()`. Checks exact `search`, the search box value `ada`, and `Page 2 of 3` |
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Nit | test-writer | web/src/features/contacts/ContactsPage.test.tsx (AC-001 test) | `encodeURIComponent` in the link `to` has no test. Fixture ids are GUIDs, so removing it would leave every test green. It's defensive only, since real ids are GUIDs. | Optional: add a row with id `a?b` and assert `href` `/contacts/a%3Fb`. Not required. |
+
+**Notes:**
+- Security: no new input paths. The id is encoded into the path, and link text is React-escaped display text.
+- No extra behavior beyond AC-001/AC-003, and no new dependency (`react-router` already in use).
