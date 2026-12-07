@@ -1,2 +1,3 @@
 - [Spec test-edit whitelist](project_spec004_test_edits.md) — verify older-spec test edits match plan's whitelist hunk by hunk
 - [Test-driven aria attributes](feedback_test_driven_aria.md) — flag aria-label added only so getByRole name queries work (term role has no name from content)
+- [Render rule predicates](feedback_render_rule_predicates.md) — check page if-chains against plan rules literally; refetch-fails-with-data often untested

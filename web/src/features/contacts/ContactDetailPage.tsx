@@ -1,4 +1,7 @@
 import { Link, useParams } from 'react-router'
+import { ErrorAlert } from '../../components/ErrorAlert'
+import { isNotFound } from '../../api/client'
+import { ContactNotFound } from './ContactNotFound'
 import { contactDisplayName } from './contactName'
 import { ContactDetails } from './ContactDetails'
 import { useContact } from './useContacts'
@@ -8,11 +11,22 @@ export function ContactDetailPage() {
   const { id = '' } = useParams()
   const contact = useContact(id)
 
+  if (isNotFound(contact.error)) return <ContactNotFound />
   if (contact.isFetching && (!contact.data || contact.isError)) {
     return (
       <p role="status" className={styles.message}>
         Loading contact…
       </p>
+    )
+  }
+  if (contact.isError) {
+    return (
+      <ErrorAlert>
+        <p>Couldn't load this contact.</p>
+        <button type="button" onClick={() => void contact.refetch()}>
+          Try again
+        </button>
+      </ErrorAlert>
     )
   }
   if (!contact.data) return null

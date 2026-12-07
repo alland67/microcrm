@@ -1,10 +1,11 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { App } from '../../App'
 import { deferred } from '../../test/deferred'
 import { serveContact } from '../../test/msw/contactHandlers'
 import { aContact } from '../../test/msw/fixtures'
+import { problemJson } from '../../test/msw/problems'
 import { recordRequests } from '../../test/msw/requests'
 import { server } from '../../test/msw/server'
 import { renderWithProviders } from '../../test/renderWithProviders'
@@ -128,5 +129,141 @@ describe('ContactDetailPage', () => {
     const edit = await screen.findByRole('link', { name: 'Edit' })
     expect(edit).toHaveAttribute('href', `/contacts/${contact.id}/edit`)
     expect(screen.getByRole('button', { name: 'Delete contact' })).toBeInTheDocument()
+  })
+
+  it('keeps an id that needs encoding encoded in the request path [AC-002]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    server.use(http.get('/api/contacts/:id', () => HttpResponse.json(contact)))
+    const requests = recordRequests()
+
+    renderWithProviders(<App />, { route: '/contacts/a%3Fb' })
+
+    await screen.findByRole('heading', { level: 1, name: 'Ada Lovelace' })
+    const gets = requests.filter(
+      (r) => r.method === 'GET' && r.url.pathname.startsWith('/api/contacts/'),
+    )
+    expect(gets).toHaveLength(1)
+    expect(gets[0].url.pathname).toBe('/api/contacts/a%3Fb')
+    expect(gets[0].url.search).toBe('')
+  })
+
+  it('shows Contact not found with a link to the list after a 404, and nothing else [AC-008]', async () => {
+    const id = aContact().id
+    server.use(http.get(`/api/contacts/${id}`, () => problemJson(404)))
+    const requests = recordRequests()
+
+    renderWithProviders(<App />, { route: `/contacts/${id}` })
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Contact not found' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to contacts' })).toHaveAttribute(
+      'href',
+      '/contacts',
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'To-dos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete contact' })).not.toBeInTheDocument()
+    expect(requests.some((r) => r.url.pathname.endsWith('/todos'))).toBe(false)
+  })
+
+  it('shows the same Contact not found state for an id that is not a GUID [AC-008]', async () => {
+    server.use(http.get('/api/contacts/not-a-guid', () => problemJson(404)))
+    const requests = recordRequests()
+
+    renderWithProviders(<App />, { route: '/contacts/not-a-guid' })
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Contact not found' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to contacts' })).toHaveAttribute(
+      'href',
+      '/contacts',
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'To-dos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete contact' })).not.toBeInTheDocument()
+    expect(requests.some((r) => r.url.pathname.endsWith('/todos'))).toBe(false)
+  })
+
+  it('shows an alert with Try again and no contact or To-dos after a 500 [AC-009]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    server.use(http.get(`/api/contacts/${contact.id}`, () => problemJson(500)))
+
+    renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't load this contact.")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'To-dos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete contact' })).not.toBeInTheDocument()
+  })
+
+  it('shows the same alert and Try again after a network error [AC-009]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    server.use(http.get(`/api/contacts/${contact.id}`, () => HttpResponse.error()))
+
+    renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't load this contact.")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'To-dos' })).not.toBeInTheDocument()
+  })
+
+  it('repeats the request on Try again, shows loading with no alert, then the contact [AC-010]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    const gate = deferred()
+    let calls = 0
+    server.use(
+      http.get(`/api/contacts/${contact.id}`, async () => {
+        calls += 1
+        if (calls === 1) return problemJson(500)
+        await gate.promise
+        return HttpResponse.json(contact)
+      }),
+    )
+    const requests = recordRequests()
+
+    const { user } = renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    await screen.findByRole('alert')
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    const loading = await within(screen.getByRole('main')).findByRole('status')
+    expect(loading).toHaveTextContent('Loading contact…')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    gate.resolve()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Ada Lovelace' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    const gets = requests.filter(
+      (r) => r.method === 'GET' && r.url.pathname === `/api/contacts/${contact.id}`,
+    )
+    expect(gets).toHaveLength(2)
+  })
+
+  it('shows the error alert in place of a loaded contact when a refetch fails [AC-009]', async () => {
+    const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    serveContact(contact)
+
+    const { queryClient } = renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    await screen.findByRole('heading', { level: 1, name: 'Ada Lovelace' })
+    server.use(http.get(`/api/contacts/${contact.id}`, () => problemJson(500)))
+    await act(() => queryClient.invalidateQueries({ queryKey: ['contacts', 'detail', contact.id] }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load this contact.")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Ada Lovelace' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete contact' })).not.toBeInTheDocument()
   })
 })

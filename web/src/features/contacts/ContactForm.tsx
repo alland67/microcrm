@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router'
+import { ErrorAlert } from '../../components/ErrorAlert'
 import fieldErrorStyles from '../../components/FieldError.module.css'
 import {
   CONTACT_FORM_FIELDS,
@@ -141,11 +142,11 @@ export function ContactForm({ isSaving, serverErrors, onSubmit, cancelTo }: Cont
         )
       })}
       {!serverHidden && serverErrors && serverErrors.form.length > 0 && (
-        <div role="alert" className={fieldErrorStyles.fieldError}>
+        <ErrorAlert>
           {serverErrors.form.map((message, index) => (
             <p key={index}>{message}</p>
           ))}
-        </div>
+        </ErrorAlert>
       )}
       <div className={styles.actions}>
         <button type="submit" disabled={isSaving}>

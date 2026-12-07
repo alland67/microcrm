@@ -93,7 +93,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `App.tsx`, `C/ContactDetailPage.tsx` (+ `.module.css`), `C/ContactDetails.tsx`, `C/useContacts.ts` (`useContact`, key shape change), `api/types.ts`
   - **Done when:** the ACs pass; the list key is `['contacts', 'list', params]` and all spec 004 list tests are still green; the `Delete contact` button exists but opens nothing yet. The suite, lint, typecheck, and build are green.
 
-- [ ] T-05: Detail page: not found, load error and Try again; one shared error alert
+- [x] T-05: Detail page: not found, load error and Try again; one shared error alert — done 2026-12-07: ContactNotFound, error alert + Try again (isError), shared ErrorAlert for every alert incl. spec 004 list and form; 7 tests; review APPROVE after 1 fix cycle (refetch-failure showed stale contact)
   - **ACs:** AC-008, AC-009, AC-010; NFR-006
   - **Depends on:** T-04
   - **Tests (test-writer):** `C/ContactDetailPage.test.tsx` (extended):

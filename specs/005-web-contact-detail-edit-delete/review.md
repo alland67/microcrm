@@ -136,3 +136,43 @@
 - TDD order: uncommitted work, so ordering relies on the orchestrator's RED evidence. Every AC-002/006/007/011 test needs the route and page (no route means a `NotFoundPage` heading and no GET), so they demand the code. AC-004's row is a guard (ruling 3).
 - Carry-forward for T-05: put rule 1 (`isNotFound`) before the loading check and replace `return null` with the rule 3 error state. Once ErrorAlert lands, `if (!contact.data) return null` should be unreachable or gone. Don't let a 404 show `Loading contact…` (with T-02's policy it won't retry, but the order still matters for the to-dos 404 in T-09).
 - Carry-forward for docs: `docs/conventions.md` still shows the old key example `['contacts', { page, search }]`; the plan already lists this for the documenter.
+
+## T-05: 2026-12-07: CHANGES_REQUESTED
+
+**Scope reviewed:** uncommitted working tree on `feat/005-web-contact-detail-edit-delete` against 1f15a22: new `web/src/components/ErrorAlert.tsx` (+ `.module.css`), `web/src/features/contacts/ContactNotFound.tsx`; modified `ContactDetailPage.tsx`, `ContactDetailPage.test.tsx`, `ContactsPage.tsx`, `ContactForm.tsx`, tasks.md `[~]`. `.vscode/` is still untracked and not part of this task; don't commit it.
+
+**Checks:** `FRONTEND_TEST_CMD` pass, 362/362 (17 files) · web lint (oxlint) pass · `TYPECHECK_CMD` pass. No backend files changed; orchestrator reported backend 649/649 and `dotnet format` clean, not rerun. `grep -rn 'role="alert"' web/src` outside tests: only `components/ErrorAlert.tsx:6` (done-when met).
+
+**Rulings on the orchestrator's points:**
+1. **Rendering order:** rule 1 (`isNotFound(contact.error)`) comes before the loading check, then loading (rule 2 verbatim). A 404 can't flash the alert: rule 1 returns first whenever the error is a 404, including during a later refetch. With T-02's `shouldRetryQuery` a 404 is final after one attempt, so `Loading contact…` ends as soon as the response arrives. The `isNotFound(todos.error)` half of rule 1 belongs to T-09 (AC-018); no to-dos query exists yet. **Rule 3 deviates from the plan**, though: the code tests `!contact.data` where the plan says `contact.isError`. See finding 1.
+2. **`[AC-002]` id-encoding test passing at RED:** it's fine as a guard. It's my T-04 Nit 3, and it does catch a regression: without `encodeURIComponent` in `useContact`, `a?b` would go out as path `/api/contacts/a` with search `?b`, and both the `pathname` and `search` assertions would fail. It demands no new code, so it doesn't break TDD.
+3. **NFR-006 refactor:** `git diff --stat` shows no spec 004 test file changed. The only test file touched is `ContactDetailPage.test.tsx`, which only adds lines. The list alert and form alert tests stay green. The form alert's look changed from the small `FieldError` text (0.875rem, 0.25rem top margin) to the ErrorAlert style (body size, `margin: 1rem 0`, inner `p` margin 0). The list alert lost its default inner paragraph margins. **This is in scope, not an unasked visual change.** NFR-006 names "spec 004's ... create-form alert" and requires "one shared error style (error colour, consistent spacing, no extra paragraph margins inside), defined once". Keeping the form alert small would mean two alert styles, which is what Finding 32 asked us to remove. Inline field errors (`<p className={fieldErrorStyles.fieldError}>`, not `role="alert"`) keep the small style, which is correct. Flag it for the owner's NFR-008 visual check.
+4. **Try again:** `onClick={() => void contact.refetch()}`. The AC-010 test holds the second GET and confirms `Loading contact…` is a `status` inside `main` with no `alert`. It then releases the GET, sees the heading and no alert, and counts exactly two GETs for the id. Adequate.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-002 (encoding guard) | `keeps an id that needs encoding encoded in the request path [AC-002]` | yes, as a guard (ruling 2) |
+| AC-008 | `shows Contact not found with a link to the list after a 404, and nothing else [AC-008]`; `shows the same Contact not found state for an id that is not a GUID [AC-008]` | yes. Heading level 1, exact `href`, no alert/To-dos/Edit/Delete. The "no to-dos request" assertion is vacuous until T-06 adds the query, but it becomes a real guard then |
+| AC-009 (initial load) | `shows an alert with Try again and no contact or To-dos after a 500 [AC-009]`; `shows the same alert and Try again after a network error [AC-009]` | yes for a first-load failure |
+| AC-009 (refetch of a loaded contact fails) | none | **no**, see finding 1 |
+| AC-010 | `repeats the request on Try again, shows loading with no alert, then the contact [AC-010]` | yes |
+| NFR-006 | review: single `role="alert"` in `ErrorAlert.tsx`; `.module.css` has colour, `margin: 1rem 0`, `.alert p { margin: 0 }`; spec 004 list/form alert tests unchanged and green | yes (owner's visual check pending, NFR-008) |
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Blocking | test-writer, then implementer | web/src/features/contacts/ContactDetailPage.tsx:22 | The error branch is `if (!contact.data)`, but plan "Rendering rules", detail page rule 3, is `contact.isError`, ahead of rule 4. The difference shows up when a contact has loaded and a later refetch fails. TanStack Query keeps refetching by default (`refetchOnWindowFocus`/`refetchOnReconnect`, `staleTime` 0). After the failure, `isError` is true, `isFetching` is false and `data` is still set, so the code falls through and keeps showing the stale contact with no alert. AC-009 says that on an unexpected failure the system "SHALL NOT show contact details". The plan also chose "error wins over data" for the detail page on purpose: only the edit page gets the keep-what's-loaded exception (AC-049, edit rule 1). The spec 004 list page has the same order (`isError ?` before data). It also misfires the other way. A query that is paused offline (`fetchStatus: 'paused'`: pending, not fetching, no error) shows "Couldn't load this contact." before any request has failed. No test pins either case, so the deviation went unnoticed. | Test-writer: add `shows the error alert in place of a loaded contact when a refetch fails [AC-009]`. Serve the contact and await the heading. Then `server.use(...problemJson(500))` and trigger a refetch, e.g. `await act(() => queryClient.invalidateQueries({ queryKey: ['contacts', 'detail', id] }))` using the `queryClient` returned by `renderWithProviders`. Assert the alert shows with `Couldn't load this contact.` and `Try again`, and that the contact heading, Edit link and Delete button are gone. It fails against the current code. Implementer: follow the plan, `if (contact.isError) return <ErrorAlert>…` then `if (!contact.data) return null` (or the loading status) for the paused/pending-not-fetching case. All existing tests must stay green. |
+
+**Notes:**
+- Security: no new input paths. The id stays encoded (now pinned by a test). Error text is fixed copy, with no server detail or PII rendered. No new dependency.
+- `ContactNotFound` returns a fragment (`h1` + `Link`) inside the shell's `main`, and edit (T-07/AC-038) can reuse it. Fine.
+- Should-fix/Nits: none beyond finding 1.
+
+### T-05 re-review (fix cycle 1): 2026-12-07: APPROVE
+
+**Checks:** `FRONTEND_TEST_CMD` pass, 363/363 (17 files) · web lint pass · `TYPECHECK_CMD` pass. Backend untouched, not rerun.
+
+**Finding 1: resolved.** `ContactDetailPage.tsx` now follows plan rules 1 to 4 in order: `isNotFound` → `ContactNotFound`; then `isFetching && (!data || isError)` → loading; then `contact.isError` → ErrorAlert with Try again; then `!contact.data` → `null`, which covers the paused/pending-not-fetching state without a false alert; then the contact. The new test `shows the error alert in place of a loaded contact when a refetch fails [AC-009]` loads the contact, switches the handler to a 500 and invalidates the detail query inside `act`. It then asserts the alert text, Try again, and that the heading, Edit link and Delete button are gone. The orchestrator confirmed it failed against the old code for the right reason ("Unable to find role=alert"). The only line removed from the test file is the `@testing-library/react` import, which gained `act`. All other changes add lines, and no spec 004 tests were touched. `role="alert"` still appears only in `ErrorAlert.tsx`.
+
+**AC coverage update:** the "AC-009 (refetch of a loaded contact fails)" row is now covered by that test. No new findings.

@@ -1,3 +1,4 @@
+import { ErrorAlert } from '../../components/ErrorAlert'
 import { Pagination } from '../../components/Pagination'
 import { Link, useSearchParams } from 'react-router'
 import { ContactSearchForm } from './ContactSearchForm'
@@ -36,12 +37,12 @@ export function ContactsPage() {
           Loading contacts…
         </p>
       ) : isError ? (
-        <div role="alert" className={styles.message}>
+        <ErrorAlert>
           <p>Couldn't load contacts.</p>
           <button type="button" onClick={() => void refetch()}>
             Try again
           </button>
-        </div>
+        </ErrorAlert>
       ) : data && data.totalCount === 0 && params.search !== null ? (
         <div className={styles.message}>
           <p>No contacts match "{params.search}".</p>
