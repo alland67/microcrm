@@ -1,0 +1,12 @@
+.message {
+  margin: 1rem 0;
+}
+
+.details dd {
+  margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+}
+
+.details dt {
+  font-weight: 600;
+}

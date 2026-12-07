@@ -77,7 +77,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `lib/notice.ts`, `components/AppLayout.tsx` (+ `.module.css`), `C/contactNotices.ts` (`createdNotice`), `C/NewContactPage.tsx` (navigate state → `noticeState(createdNotice(name))`), `C/ContactsPage.tsx` (own status paragraph and `readCreatedContactName` removed)
   - **Done when:** the ACs pass; the region is a single element in `AppLayout` between header and `main`, keyed notice paragraph by `location.key`; no other `role="status"` notice remains in `ContactsPage`. The suite, lint, typecheck, and build are green.
 
-- [ ] T-04: Detail page: route, contact details, Edit link, Delete button
+- [x] T-04: Detail page: route, contact details, Edit link, Delete button — done 2026-12-07: /contacts/:id route, ContactDetailPage + ContactDetails, useContact, keys list/detail, Todo type, to-dos MSW default + fixtures; 7 tests; review APPROVE, should-fix applied (dt aria-label dropped, Notes term found by text); nits deferred (detail-row guard, id-encoding test → T-05, pre-wrap vs pre-line, shared CSS module)
   - **ACs:** AC-002, AC-006, AC-007, AC-011; AC-004 (detail route row)
   - **Depends on:** T-03
   - **Tests (test-writer):**

@@ -9,7 +9,9 @@ export type ContactListParams = { page: number; search: string | null }
 
 export const contactKeys = {
   all: ['contacts'] as const,
-  list: (params: ContactListParams) => ['contacts', params] as const,
+  lists: () => ['contacts', 'list'] as const,
+  list: (params: ContactListParams) => ['contacts', 'list', params] as const,
+  detail: (id: string) => ['contacts', 'detail', id] as const,
 }
 
 export function useContactsList(
@@ -27,6 +29,13 @@ export function useContactsList(
       if (params.search !== null) query.set('search', params.search)
       return apiGet<PagedResponse<Contact>>(`/api/contacts?${query.toString()}`, { signal })
     },
+  })
+}
+
+export function useContact(id: string): UseQueryResult<Contact, Error> {
+  return useQuery({
+    queryKey: contactKeys.detail(id),
+    queryFn: ({ signal }) => apiGet<Contact>(`/api/contacts/${encodeURIComponent(id)}`, { signal }),
   })
 }
 

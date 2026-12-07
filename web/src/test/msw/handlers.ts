@@ -9,6 +9,13 @@ export const handlers: RequestHandler[] = [
     const pageSize = Number(url.searchParams.get('pageSize') ?? '20')
     return HttpResponse.json({ items: [], page, pageSize, totalCount: 0 })
   }),
+  // An empty to-dos page for any contact, echoing the requested page and pageSize.
+  http.get('/api/contacts/:id/todos', ({ request }) => {
+    const url = new URL(request.url)
+    const page = Number(url.searchParams.get('page') ?? '1')
+    const pageSize = Number(url.searchParams.get('pageSize') ?? '20')
+    return HttpResponse.json({ items: [], page, pageSize, totalCount: 0 })
+  }),
   // 201 echoing the posted body plus an id and timestamps.
   http.post('/api/contacts', async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>

@@ -1,6 +1,8 @@
 import { screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { App } from './App'
+import { serveContact } from './test/msw/contactHandlers'
+import { aContact } from './test/msw/fixtures'
 import { recordRequests } from './test/msw/requests'
 import { renderWithProviders } from './test/renderWithProviders'
 
@@ -89,4 +91,15 @@ describe('App shell and routes', () => {
       expect(screen.getByRole('main')).not.toContainElement(region)
     },
   )
+
+  it('has an empty Notifications region outside main from the first render on /contacts/{id} [AC-004]', () => {
+    const contact = aContact()
+    serveContact(contact)
+
+    renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+
+    const region = screen.getByRole('status', { name: 'Notifications' })
+    expect(region).toBeEmptyDOMElement()
+    expect(screen.getByRole('main')).not.toContainElement(region)
+  })
 })
