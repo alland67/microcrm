@@ -6,6 +6,7 @@ import {
   isValidEmail,
   toContactFormValues,
   toCreateContactRequest,
+  toUpdateContactRequest,
   validateContactField,
   validateContactForm,
   type ContactFormField,
@@ -313,5 +314,56 @@ describe('toContactFormValues', () => {
       company: 'Analytical Engines Ltd',
       notes: 'Line one\nLine two',
     })
+  })
+})
+
+describe('toUpdateContactRequest', () => {
+  it('trims every field, including a padded Email [AC-040]', () => {
+    const request = toUpdateContactRequest({
+      firstName: '  Ada ',
+      lastName: ' Lovelace  ',
+      email: '  ada@example.com ',
+      phone: ' 555-0100 ',
+      company: '  Analytical Engines ',
+      notes: '  First programmer.\n ',
+    })
+
+    expect(request).toEqual({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+      phone: '555-0100',
+      company: 'Analytical Engines',
+      notes: 'First programmer.',
+    })
+  })
+
+  it('maps blank optional fields to null, including whitespace-only ones [AC-040]', () => {
+    const request = toUpdateContactRequest(
+      blankForm({ lastName: '', email: '   ', phone: ' \t', company: '  ', notes: '\n' }),
+    )
+
+    expect(request).toEqual({
+      firstName: 'Ada',
+      lastName: null,
+      email: null,
+      phone: null,
+      company: null,
+      notes: null,
+    })
+  })
+})
+
+describe.each([
+  ['toCreateContactRequest', toCreateContactRequest],
+  ['toUpdateContactRequest', toUpdateContactRequest],
+])('%s: a blank first name', (_name, toRequest) => {
+  it.each([
+    ['empty', ''],
+    ['whitespace only', ' \t\n  '],
+  ])('maps an %s first name to an empty string, never null [AC-040]', (_label, firstName) => {
+    const request = toRequest(blankForm({ firstName }))
+
+    expect(request.firstName).toBe('')
   })
 })

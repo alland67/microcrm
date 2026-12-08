@@ -1,4 +1,4 @@
-import type { Contact, CreateContactRequest } from '../../api/types'
+import type { Contact, CreateContactRequest, UpdateContactRequest } from '../../api/types'
 import { INVALID_EMAIL, REQUIRED, maxLengthMessage } from '../../lib/validationMessages'
 
 export type ContactFormField = 'firstName' | 'lastName' | 'email' | 'phone' | 'company' | 'notes'
@@ -59,7 +59,7 @@ export function validateContactForm(values: ContactFormValues): ContactFieldErro
 }
 
 /** Trimmed values, with blank optional fields as null (mirrors the API's normalization). */
-export function toCreateContactRequest(values: ContactFormValues): CreateContactRequest {
+function toContactRequest(values: ContactFormValues): CreateContactRequest {
   const optional = (field: ContactFormField) => values[field].trim() || null
   return {
     firstName: values.firstName.trim(),
@@ -82,3 +82,10 @@ export function toContactFormValues(contact: Contact): ContactFormValues {
     notes: contact.notes ?? '',
   }
 }
+
+export const toCreateContactRequest: (values: ContactFormValues) => CreateContactRequest =
+  toContactRequest
+
+/** The update replaces all six fields, so it has the same shape and normalization as create. */
+export const toUpdateContactRequest: (values: ContactFormValues) => UpdateContactRequest =
+  toContactRequest

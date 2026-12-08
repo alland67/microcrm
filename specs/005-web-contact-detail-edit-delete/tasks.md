@@ -250,7 +250,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `App.tsx`, `C/EditContactPage.tsx`, `C/ContactForm.tsx` (`initialValues`), `C/contactFormRules.ts` (`toContactFormValues`), `C/ContactDetailPage.tsx` (share the load-state pieces with the edit page in the refactor step)
   - **Done when:** the ACs pass; `onSubmit` doesn't PUT yet; the form reads `initialValues` once. The suite, lint, typecheck, and build are green.
 
-- [ ] T-17: Edit page: save, saving state, success, fresh data
+- [x] T-17: Edit page: save, saving state, success, fresh data — done 2026-12-08: useUpdateContact (set detail, remove lists; not retried), toUpdateContactRequest via shared toContactRequest (Nit 28 rows for both), updatedNotice, save navigates replace to the detail page; 10 tests; review APPROVE, nit 3 applied (held follow-up GET returns the saved contact); nits deferred to FINAL: plan wording on hook-level onSuccess, uppercase-GUID save test
   - **ACs:** AC-040, AC-041, AC-047, AC-048, AC-051 (edit)
   - **Depends on:** T-16, T-01, T-06
   - **Tests (test-writer):**

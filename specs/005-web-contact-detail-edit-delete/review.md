@@ -696,3 +696,48 @@ In the same scratch copy I changed `EditContactPage` to the plan's order (`if (!
 - **Code:** `EditContactPage.tsx:12` is now `if (!contact.data) return contactLoadState(contact)`, then the form, which is plan.md:56-60 data first. `ContactLoadState.tsx` and `ContactDetailPage.tsx` are unchanged, so the detail page keeps showing errors ahead of data.
 
 The fix is the same one I validated in scratch in the first review, so I didn't run a new mutation check. No new findings.
+
+## T-17: 2026-12-08: APPROVE
+
+**Checks:** `npm --prefix web test`: 518 passed (518), 25 files · `npm --prefix web run lint` pass (exit 0, no warnings) · `npm --prefix web run typecheck` pass · `prettier --check web/src` (read-only) clean. Running `EditContactPage`, `NewContactPage` and `contactFormRules` with `--reporter=verbose` gave 0 MSW "without a matching request handler" lines. The backend wasn't touched. No `.only`/`.skip`/`.todo` were added. The untracked `.vscode/` folder must stay out of the commit.
+
+**Spec 004 test edits:** none. `NewContactPage*.test.tsx` have no diff. `contactFormRules.test.ts` has only additions: the import, `toUpdateContactRequest` (2 tests), and the plan item 7 Nit 28 table (`describe.each` over both mappers × blank/whitespace-only first name → `''`). The existing `toCreateContactRequest` tests are unchanged and green. `toCreateContactRequest` is now an alias of the same private `toContactRequest` with an unchanged body, so create behaviour is unchanged.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-040 | `sends one PUT with all six fields trimmed and a cleared Company as null`, `still sends one PUT with the loaded values when nothing was changed`; unit `toUpdateContactRequest` trims (padded Email) / blanks → null | yes. Email trimming is unit-only, per plan item 6 (jsdom sanitization) |
+| AC-041 | `shows a disabled Saving… button and sends no second PUT on a second click or Enter` | yes |
+| AC-047 | `replaces the edit page with the detail page, announced and showing the saved values at once` | yes (held follow-up GET proves the values come from the PUT response; `goBack` proves replace) |
+| AC-048 | `fetches the contacts list again after a save, showing loading rather than a stale table` | yes |
+| AC-051 (edit) | `shows Cancel as aria-disabled and stays on the edit page when it is clicked` | yes |
+
+**Mutation checks** (scratch copy, `node_modules` symlinked, `src/features/contacts` tests, 301 tests):
+| Mutation | Result |
+|---|---|
+| drop `setQueryData(detail)` | killed (AC-047) |
+| drop `removeQueries(lists)` | killed (AC-048) |
+| `invalidateQueries(lists)` instead of remove | killed (AC-048) |
+| `removeQueries(contactKeys.all)` instead of lists | killed (AC-047) |
+| navigate without `replace` | killed (AC-047 `goBack`) |
+| notice from the loaded contact, not the response | killed |
+| no notice state | killed |
+| navigate to `/contacts` | killed (4) |
+| `isSaving={false}` | killed (2) |
+| untrimmed first name in the shared mapper | killed (6, unit and page) |
+| `setQueryData` keyed by `updated.id` instead of the route `id` | **survived** (Nit 2) |
+
+**Probes** (scratch, not committed):
+- **In-flight detail GET when the PUT succeeds.** I started a detail refetch with `invalidateQueries` and held it, then saved. When the edit page unmounts, the held GET is aborted: `useContact` passes `signal`, so TanStack cancels a consumed-signal fetch once its last observer leaves. The detail page then mounts and sends its own GET. A MutationObserver on `h1` only ever saw `Augusta Lovelace`, before and after both GETs were released. So the T-13 setQueryData race doesn't apply here, because the only observer of the detail key unmounts at the navigation.
+- **Detail page refetch on mount:** yes. `staleTime` is 0, so the detail page's observer sends one GET on mount. That is the GET the AC-047 test holds. The edit page's own observer doesn't refetch after `setQueryData`, because the data is fresh and nothing invalidates it, so the edit page sends no stray GET (plan.md:36).
+- **Failed PUT (500):** `Save` comes back enabled, Cancel has no `aria-disabled`, and the address stays `/contacts/{id}/edit`. No message is shown yet, which is expected (T-18).
+- **Browser Back while the PUT is held, then 200:** the detail page shows `Augusta Lovelace` from the cache and no notice. This works because the cache writes are in the hook-level `onSuccess`, which still runs after the page unmounts (see Nit 1).
+- **Double submit:** the button is `disabled`, and `ContactForm.handleSubmit` returns early when `isSaving`. Enter does nothing because implicit submission skips a disabled default button. The mutation isn't retried (TanStack's mutation default).
+- **Saved name, route id:** the notice uses `contactDisplayName(updated)` (the response). The PUT URL, the cache key and the navigation path all use the route `id` (`encodeURIComponent` on both URLs), so uppercase or N-format GUID routes stay consistent (see the T-10 review).
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Nit | planner (record) | web/src/features/contacts/useContacts.ts:63-67 vs plan.md:36, plan.md:202 | The plan puts the update cache actions "in the page's per-call `onSuccess` in one synchronous callback". The code does `setQueryData` + `removeQueries(lists)` in the hook-level `onSuccess`, and `navigate(replace)` in the page's per-call `onSuccess`. The order the task requires (set detail → remove lists → navigate) still holds. TanStack runs the hook callback first, and it doesn't return a promise, so nothing is awaited (see the T-11 review). The split is arguably better: if the owner leaves with browser Back mid-save, the cache is still corrected (probe above). It also matches `useCreateContact`. | Amend plan.md:36/202 to describe the split as built. No code change. |
+| 2 | Nit | test-writer (optional) | web/src/features/contacts/EditContactPage.save.test.tsx | Keying `setQueryData` by `updated.id` instead of the route `id` survives every test. Fixture GUIDs are digits only (see the T-10 and T-13 reviews). The current code is correct. | Optional: an AC-047 variant with a GUID that has letters, routed in uppercase, where the response `id` is lowercase and the follow-up GET is held. It should assert that the heading shows the saved name. |
+| 3 | Nit | test-writer (optional) | web/src/features/contacts/EditContactPage.save.test.tsx:229-232 | After `followUp.resolve()`, the held GET answers with the pre-update contact, and the test asserts that the heading goes back to `Ada Lovelace`. It reads as if a revert after save is the expected behaviour. Really it only shows that the page displays what the server returns. | Have the follow-up GET return the saved contact (`Augusta`) and assert that heading, or add a comment saying the stale reply is a deliberate test artifact. |

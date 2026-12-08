@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
-import { apiGet, apiPost } from '../../api/client'
-import type { Contact, CreateContactRequest, PagedResponse } from '../../api/types'
+import { apiGet, apiPost, apiPut } from '../../api/client'
+import type {
+  Contact,
+  CreateContactRequest,
+  PagedResponse,
+  UpdateContactRequest,
+} from '../../api/types'
 
 export const CONTACTS_PAGE_SIZE = 20
 
@@ -45,5 +50,20 @@ export function useCreateContact(): UseMutationResult<Contact, Error, CreateCont
     mutationFn: (request: CreateContactRequest) => apiPost<Contact>('/api/contacts', request),
     // Remove rather than invalidate, so the list mounts loading and never shows a pre-create cache.
     onSuccess: () => queryClient.removeQueries({ queryKey: contactKeys.all }),
+  })
+}
+
+export function useUpdateContact(
+  id: string,
+): UseMutationResult<Contact, Error, UpdateContactRequest> {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: UpdateContactRequest) =>
+      apiPut<Contact>(`/api/contacts/${encodeURIComponent(id)}`, request),
+    onSuccess: (updated) => {
+      // Detail shows the saved contact at once; lists are removed so they mount loading, never stale.
+      queryClient.setQueryData(contactKeys.detail(id), updated)
+      queryClient.removeQueries({ queryKey: contactKeys.lists() })
+    },
   })
 }

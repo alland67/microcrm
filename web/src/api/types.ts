@@ -21,6 +21,9 @@ export type CreateContactRequest = {
   notes: string | null
 }
 
+/** PUT replaces all six fields, so the body matches create. */
+export type UpdateContactRequest = CreateContactRequest
+
 export type CreateTodoRequest = {
   title: string
   notes: string | null
