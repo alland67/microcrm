@@ -289,7 +289,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `components/ModalDialog.tsx` (+ `.module.css`), `C/DeleteContactDialog.tsx`, `C/ContactDetailPage.tsx`
   - **Done when:** the ACs pass; the dialog follows ADR-0011 (portal, `aria-modal`, `inert` siblings restored, `document` key listener). The `Delete` button sends nothing yet. The suite, lint, typecheck, and build are green.
 
-- [ ] T-20: Delete: send, in progress, success, already deleted, failure
+- [x] T-20: Delete: send, in progress, success, already deleted, failure — done 2026-12-08: useDeleteContact (404 = deleted; navigate first, then remove contactKeys.all and todoKeys.all), deletedNotice, Deleting… with both buttons disabled and Escape ignored, in-dialog failure alert, ModalDialog container focus when busy and layout-effect inert restore; 14 tests; review APPROVE, should-fixes applied (all caches cleared incl. uppercase routes, notice no longer lands while #root is inert, focus pull-in guard); nit to FINAL: plan.md:403 overstates what the one-GET test proves
   - **ACs:** AC-057, AC-058, AC-059, AC-060
   - **Depends on:** T-19, T-01, T-03
   - **Tests (test-writer):** `C/ContactDetailPage.delete.test.tsx` (extended):

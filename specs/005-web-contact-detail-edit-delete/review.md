@@ -824,3 +824,61 @@ The fix is the same one I validated in scratch in the first review, so I didn't 
 - For T-20: the Notifications region (`AppLayout.tsx:17`) is inside `#root`, which is `inert` while the dialog is open. The dialog's cleanup (a passive effect) removes `inert` after the commit that navigates and renders the deleted notice. Screen readers may ignore live-region changes inside an inert subtree, so the NFR-008 manual check should specifically confirm that the `deleted` notice is announced.
 - Background scroll is not locked and the overlay has no `z-index`. Neither is required by the plan; the owner can check them visually in NFR-008.
 - The `FOCUSABLE` selector doesn't exclude `tabindex="-1"` on native controls or hidden elements. This doesn't matter for two buttons (plus T-20's alert), but it's worth knowing if spec 006 reuses the dialog with richer content.
+
+## T-20: 2026-12-08: APPROVE
+
+**Checks:** `npm --prefix web test`: 554 passed (554), 26 files · `npm --prefix web run lint` exit 0 · `npm --prefix web run typecheck` exit 0 · `npm --prefix web run build` pass · `prettier --check` (read-only) on the 5 touched web files is clean. `ContactDetailPage.delete.test.tsx --reporter=verbose` gave 0 MSW "without a matching request handler" lines. No `.only`/`.skip`/`.todo`/`console.*` in the touched files. The backend wasn't touched. The `tasks.md` diff is only the `[~]` status change. The untracked `.vscode/` must stay out of the commit.
+
+**Conformance:** `DeleteContactDialog` sends one `DELETE` through `apiDelete` (NFR-003). `Deleting…`, both buttons `disabled`, and `dismissible={!busy}` match AC-057 and plan.md:84. A 404 resolves as success, with a comment, and isn't swallowed silently (plan.md:200). The in-dialog `ErrorAlert` carries the plan's exact text (plan.md:343). Success does `navigate('/contacts', { replace: true, state: noticeState(deletedNotice(name)) })` and then removes queries in the same synchronous `onSuccess`. Mutation `retry` stays at the default of 0. No circular import: `features/todos/*` imports nothing from `features/contacts/`, so the edge only goes contacts → todos, which `ContactDetailPage` already had. The container's `tabIndex={-1}` plus "Tab with no enabled focusables focuses the container" extends ADR-0011 line 20 sensibly. The container is excluded from `FOCUSABLE`, so it never joins the wrap.
+
+Deviations from the plan's text, recorded for FINAL/documenter:
+(a) plan.md:199-202 puts the cache actions in the page's per-call `onSuccess` with `useDeleteContact(id)`. The build uses a hook-level `onSuccess` plus an `onDeleted` callback. That's equivalent or better, because hook-level callbacks still run if the dialog unmounts mid-request, and per-call callbacks don't.
+(b) plan.md:37/432 say `removeQueries(contactKeys.all)` and `removeQueries(todoKeys.all)`. The build removes `detail(id)`, `todoKeys.byContact(id)` and `lists()` with `id = contact.id` (see Finding 1).
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-057 | `sends one DELETE and, while it is held, disables both buttons, shows Deleting… and ignores Escape`, `keeps focus inside the dialog on Tab/Shift+Tab when focus has dropped to the body while the DELETE is held` | yes |
+| AC-058 | `goes to /contacts with the deleted notice and Back does not show the contact after a 204`, `shows the loading state then the list without the contact, fetching the list twice and the contact once, after a 204` | yes for address, replace, notice and refetched list. The removal of the detail and to-dos caches is untested (Finding 1). The order "navigate, then remove" isn't pinned (Note 1) |
+| AC-059 | `treats a 404 as deleted: same address, notice and refetched list without the contact` | yes |
+| AC-060 | `keeps the dialog open with an alert and enabled buttons after a 500 problem / a network error` | yes. Tab from `body` after a failure (buttons enabled again) is untested (Finding 3) |
+
+**Mutation checks** (scratch copy, `node_modules` symlinked, the delete test file). The post-response assertions were never seen failing at RED, so I checked them here:
+| Mutation | Result |
+|---|---|
+| M1 navigate without `replace` | killed (Back test) |
+| M2 remove the caches **before** `onDeleted()` | **survived** (Note 1) |
+| M3 no `lists()` removal / M3b `invalidateQueries` instead of remove | killed (2 each: loading state, 2 list GETs) |
+| M4 a 404 treated as failure | killed |
+| M5 `retry: 1` on the mutation | killed (2, one DELETE) |
+| M6 no in-dialog alert | killed (2) |
+| M7 buttons stay disabled after failure | killed (2) |
+| M8 `dismissible` while busy | killed |
+| M9 no `preventDefault` + container focus on Tab with no enabled focusables | killed (2) |
+| M10 no `tabIndex={-1}` on the container | killed (2) |
+| M11 no `detail(id)` removal | **survived** (Finding 1) |
+| M12 no `todoKeys.byContact(id)` removal | **survived** (Finding 1) |
+| M13 / M13b `onDeleted` deferred by a microtask / `setTimeout(0)` after the removals | **survived** (Note 1) |
+| M14 no notice state / M15 `/contacts?page=1` | killed (3 each) |
+| M16 Cancel not disabled / M17 no `Deleting…` / M18 Delete not disabled | killed |
+| M19 drop the `:disabled` filter (carried over from T-19) | killed (2) |
+| M20 drop the `\|\| outside` pull-in (carried over from T-19) | **survived** (Finding 3) |
+
+**Probes** (scratch, not committed):
+1. **Uppercase route** (GUID with letters, `/contacts/0190A1B2-…`): after the 204 the cache still holds `['contacts','detail',UPPER]` (the deleted contact's data) and `['todos','contact',UPPER]`, because the keys were built from the canonical lowercase `contact.id`. The DELETE itself goes to the lowercase URL, which is fine.
+2. **Notice vs `inert`:** a `MutationObserver` on the Notifications region shows that when `Contact "Ada Lovelace" deleted.` is inserted, the region still has an `[inert]` ancestor (`#root`). `ModalDialog`'s restore runs in a **passive** effect cleanup, and the commit came from a fetch resolution, not a discrete event, so the restore happens in a later task. When I changed that effect to `useLayoutEffect`, `inert` was gone by the time the observer ran, and all 19 delete and probe tests still passed. After a successful delete, focus ends on `body` (the opener is detached), which the spec doesn't forbid.
+3. **Repeat failure:** with the second DELETE held, the alert is absent while it's pending (a new `mutate` resets `error`), and the second 500 mounts a new alert node, so it's re-announced. The third attempt (204) navigates. This is correct ([[notice-clear-on-start]] doesn't apply).
+4. **Tab from `body` after a failure** (buttons enabled again): focus lands on `Cancel`. This is correct, but only the M20 clause guarantees it in jsdom.
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Should-fix | test-writer, then implementer | web/src/features/contacts/useContacts.ts:92-93, DeleteContactDialog.tsx:22 | The cache removals don't follow plan.md:37 (`contactKeys.all`, `todoKeys.all`). They are keyed by `contact.id`, the canonical id from the API, while the page's queries are keyed by the route `:id` ([[route-id-vs-api-id]]). On an uppercase or other non-canonical GUID URL, the deleted contact's detail and to-dos stay cached for `gcTime`. Revisiting that address shows the deleted contact's details until the 404 arrives (probe 1). The T-21 amendment (plan.md:432) also assumes delete removes `contactKeys.all`/`todoKeys.all`. No test notices if either detail or to-dos removal is dropped (M11, M12). | Test: route with a letter GUID in uppercase (as in the T-11 add test). After the 204, assert that the deleted contact's detail and to-dos are no longer cached, for example by revisiting the address and seeing `Loading contact…` with no `Ada Lovelace` heading before the 404, or via `queryClient.getQueryData`. Also cover the lowercase route for M11/M12. Code: remove `contactKeys.all` and `todoKeys.all` as the plan says (independent of the key's case), or pass the route `id` into `useDeleteContact`. |
+| 2 | Should-fix | test-writer, then implementer | web/src/components/ModalDialog.tsx:42 | The deleted notice is inserted into the Notifications live region while `#root` is still `inert`. The restore runs in a passive cleanup after that commit (probe 2). Screen readers generally don't announce changes in inert or hidden subtrees, and once `inert` is lifted the text is already present, so the AC-058 notice may be shown but not announced (NFR-008). | Test: a `MutationObserver` on the `Notifications` region records whether it has an `[inert]` ancestor at the moment the deleted notice appears, and the test expects `false`. Code: make the open/restore effect a `useLayoutEffect`, so `inert` is removed in the same commit that unmounts the dialog. I verified that the existing tests stay green with it. The owner still confirms the announcement in NFR-008. |
+| 3 | Should-fix | test-writer | web/src/features/contacts/ContactDetailPage.delete.test.tsx (failure describe) | The T-19 review left the `\|\| outside` pull-in for T-20. The new Tab tests only cover the "no enabled focusables" branch. After a failure, the buttons are enabled again while browser focus is on `body` (Delete was disabled under it). In jsdom, where `inert` isn't enforced, only the pull-in keeps Tab inside the dialog, and dropping it passes every test (M20). | After a 500: `dropFocus()` (or blur), then `user.tab()` → `Cancel` has focus; `user.tab({ shift: true })` from `body` → `Delete` has focus. |
+| 4 | Nit | test-writer (optional) | ContactDetailPage.delete.test.tsx (AC-058 two-GET test) | plan.md:403 says the "exactly one contact GET" assertion guards "navigate first, then remove". It doesn't: removing first (M2) or deferring navigation by a task (M13b) still gives one GET, because nothing re-renders the detail page in the gap. The order is correct by inspection. | Either accept it as correct by inspection (and have the documenter or planner drop the claim in plan.md:403), or force a page re-render in the gap. |
+
+**Notes:**
+1. M2/M13 are the reason for Nit 4. The code's order (`onDeleted()` first, then the removals, in one synchronous callback) matches plan.md:37 and the `tasks.md` "Done when".
+2. Edge case, not a finding: if the owner uses the browser's own Back/Forward while the DELETE is pending, the hook-level `onSuccess` still navigates with `replace` to `/contacts`, replacing whatever entry they moved to. The same happens if a background contact refetch fails during the pending DELETE: the dialog unmounts (T-19 fix), and on a 204 the owner is still taken to the list with the notice. Both outcomes are acceptable, since the contact is gone.
+3. NFR-008 manual check: specifically confirm that `Contact "…" deleted.` is announced (Finding 2), and that after a failed delete, Tab moves within the dialog and the alert is announced.

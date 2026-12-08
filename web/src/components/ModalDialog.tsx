@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './ModalDialog.module.css'
 
@@ -39,7 +39,8 @@ export function ModalDialog({
   })
 
   // Open: remember the opener, make the rest of the page inert, focus the initial element.
-  useEffect(() => {
+  // A layout effect, so on close `inert` is cleared before React commits the next page's content.
+  useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const previous = Array.from(document.body.children)
       .filter((el) => el !== overlayRef.current)
@@ -64,7 +65,12 @@ export function ModalDialog({
       }
       if (event.key !== 'Tab' || !dialogRef.current) return
       const items = enabledFocusables(dialogRef.current)
-      if (items.length === 0) return
+      if (items.length === 0) {
+        // Nothing to move to (e.g. every button is busy): keep focus on the dialog itself.
+        event.preventDefault()
+        dialogRef.current.focus()
+        return
+      }
       const first = items[0]
       const last = items[items.length - 1]
       const active = document.activeElement
@@ -89,6 +95,7 @@ export function ModalDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
+        tabIndex={-1}
         className={styles.dialog}
       >
         <h2 id={titleId}>{title}</h2>
