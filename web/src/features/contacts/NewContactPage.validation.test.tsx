@@ -207,6 +207,29 @@ describe('Create contact page: email', () => {
   })
 })
 
+describe('Create contact page: email input type', () => {
+  it('renders Email as a type="email" input that is still a textbox named Email [AC-054]', () => {
+    renderCreatePage()
+
+    const email = screen.getByRole('textbox', { name: 'Email' })
+    expect(email).toHaveAttribute('type', 'email')
+  })
+
+  it('shows the app message for ada@ on submit and sends nothing, as the form has novalidate [AC-054]', async () => {
+    const { user, requests } = renderCreatePage()
+    await fill(user, 'First name', 'Ada')
+    await fill(user, 'Email', 'ada@')
+
+    await save(user)
+
+    expect(await screen.findByText(INVALID_EMAIL)).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Email' })).toHaveAccessibleDescription(
+      INVALID_EMAIL,
+    )
+    expect(posts(requests)).toHaveLength(0)
+  })
+})
+
 describe('Create contact page: several errors and accessibility', () => {
   it('shows an error under every invalid field at once [AC-033]', async () => {
     const { user, requests } = renderCreatePage()

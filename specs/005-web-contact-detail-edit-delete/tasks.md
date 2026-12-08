@@ -221,7 +221,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `T/ContactTodosSection.tsx`, `T/TodoItem.tsx`, `T/useTodos.ts`, `components/ErrorAlert.tsx` (optional `tabIndex`/`ref`, plan amendment 2026-12-08)
   - **Done when:** the ACs pass; the alert is section-level and uses `ErrorAlert`. The suite, lint, typecheck, and build are green.
 
-- [ ] T-15: Contact form carry-overs on the create page: email input, Cancel disabled while saving
+- [x] T-15: Contact form carry-overs on the create page: email input, Cancel disabled while saving — done 2026-12-08: Email type="email" (noValidate kept), Cancel aria-disabled + prevented while saving with a muted style; 4 tests; Q8: comment only, padded value still passes; review APPROVE, owner-approved fixes (renderCreatePage serves the created contact — removes MSW unhandled-request errors in 5 spec 004 tests since T-07; muted Cancel style); nit to FINAL: add email steps to NFR-008
   - **ACs:** AC-054 (create), AC-051 (create)
   - **Depends on:** T-05
   - **Tests (test-writer):**

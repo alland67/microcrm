@@ -18,6 +18,7 @@ function field(label: Label) {
 }
 
 function renderCreatePage() {
+  serveContact(aContact({ id: '00000000-0000-7000-8000-00000000ffff' }))
   const requests = recordRequests()
   const view = renderWithProviders(<App />, { route: '/contacts/new' })
   return { ...view, requests }
@@ -69,6 +70,8 @@ describe('Create contact page: sending a valid form', () => {
     const { user, requests } = renderCreatePage()
     await fill(user, 'First name', '  Ada ')
     await fill(user, 'Last name', ' Lovelace ')
+    // jsdom sanitizes type="email" values (strips surrounding whitespace), so Email trimming is
+    // proven by the toCreateContactRequest `trims every field [AC-038]` unit test.
     await fill(user, 'Email', ' ada@example.com ')
     await fill(user, 'Phone', ' 555-0100 ')
     await fill(user, 'Company', ' Analytical Engines ')
@@ -710,6 +713,54 @@ describe('Create contact page: repeated unknown-key messages', () => {
 })
 
 const SAVE_FAILED = "The contact couldn't be saved. Try again."
+
+describe('Create contact page: Cancel while saving', () => {
+  function cancel() {
+    return screen.getByRole('link', { name: 'Cancel' })
+  }
+
+  function isDisabled(el: HTMLElement) {
+    return el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('disabled')
+  }
+
+  it('disables Cancel while the POST is held and stays on the create page when it is clicked [AC-051]', async () => {
+    const { release } = holdCreate()
+    const { user, getLocation } = renderCreatePage()
+    await fill(user, 'First name', 'Ada')
+    await save(user)
+    await screen.findByRole('button', { name: 'Saving…' })
+
+    expect(isDisabled(cancel())).toBe(true)
+    await user.click(cancel())
+    await settle()
+
+    expect(getLocation().pathname).toBe('/contacts/new')
+    release()
+  })
+
+  it('enables Cancel again after a 500 and it leads to the contacts list [AC-051]', async () => {
+    const gate = deferred()
+    server.use(
+      http.post('/api/contacts', async () => {
+        await gate.promise
+        return problemJson(500)
+      }),
+    )
+    const { user, getLocation } = renderCreatePage()
+    await fill(user, 'First name', 'Ada')
+    await save(user)
+    await screen.findByRole('button', { name: 'Saving…' })
+    gate.resolve()
+    expect(await screen.findByRole('alert')).toHaveTextContent("The contact couldn't be saved.")
+
+    expect(isDisabled(cancel())).toBe(false)
+    await user.click(cancel())
+
+    await waitFor(() => {
+      expect(getLocation().pathname).toBe('/contacts')
+    })
+  })
+})
 
 describe('Create contact page: unexpected failure', () => {
   it.each([

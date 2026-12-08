@@ -131,7 +131,7 @@ export function ContactForm({ isSaving, serverErrors, onSubmit, cancelTo }: Cont
             {field === 'notes' ? (
               <textarea rows={5} {...common} />
             ) : (
-              <input type="text" {...common} />
+              <input type={field === 'email' ? 'email' : 'text'} {...common} />
             )}
             {error && (
               <p id={errorId} className={fieldErrorStyles.fieldError}>
@@ -152,7 +152,15 @@ export function ContactForm({ isSaving, serverErrors, onSubmit, cancelTo }: Cont
         <button type="submit" disabled={isSaving}>
           {isSaving ? 'Saving…' : 'Save'}
         </button>
-        <Link to={cancelTo}>Cancel</Link>
+        <Link
+          to={cancelTo}
+          aria-disabled={isSaving ? 'true' : undefined}
+          onClick={(event) => {
+            if (isSaving) event.preventDefault()
+          }}
+        >
+          Cancel
+        </Link>
       </div>
     </form>
   )

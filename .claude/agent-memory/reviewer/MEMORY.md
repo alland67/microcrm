@@ -10,3 +10,4 @@
 - [Scratch cd guard](feedback_scratch_cd_guard.md) — use cd "$S" || exit and absolute paths; unguarded rm -rf src wiped backend once
 - [setQueryData refetch race](project_setquerydata_refetch_race.md) — response-into-cache writes get overwritten by an in-flight refetch; probe with held GET
 - [Notice clear on start](feedback_notice_clear_on_start.md) — probe a repeat failure: alerts not cleared on start don't refocus/re-announce (T-14)
+- [MSW unhandled is noise](project_msw_unhandled_noise.md) — onUnhandledRequest 'error' doesn't fail tests; grep verbose output after new navigation/fetches

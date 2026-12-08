@@ -621,3 +621,34 @@ Nothing is clearly fragile enough to rate as a finding. If it happens again, see
 | # | Severity | Owner | Location | Issue | Expected fix |
 |---|---|---|---|---|---|
 | 3 | Nit | none required | web/src/features/todos/ContactTodosSection.tsx (`onSuccess: () => onNotice(null)`) | Since the start clear landed, the success clear only matters when another item failed while this one was pending. In that case it hides the other item's failure (or the 404 notice) because of an unrelated success. plan.md:76 names only "cleared when any item starts". Every test passes without it. | Optionally drop the `onSuccess` clear, so the notice follows plan.md:76 exactly. |
+
+## T-15: 2026-12-08: APPROVE
+
+**Checks:** `npm --prefix web test`: 487 passed (487), 23 files · `npm --prefix web run lint` pass · `npm --prefix web run typecheck` pass · `npm --prefix web run build` pass · `dotnet format --verify-no-changes` pass. The backend wasn't touched. The orchestrator reports backend 649/649. No `.only`/`.skip`/`.todo` were added. The untracked `.vscode/` folder must stay out of the T-15 commit.
+
+**Spec 004 test edits:** both files have only additions. `NewContactPage.validation.test.tsx` gains a new `describe` (AC-054). `NewContactPage.test.tsx` gains a new `describe` (AC-051) and one two-line comment in `sends one POST with the trimmed values of all six fields [AC-038]`. That comment is plan item 6 (Q8). The padded `' ada@example.com '` and the expected body are unchanged, because the test still passes: jsdom sanitizes the value before the app reads it. So this is the "comment only" case of item 6. No other spec 004 hunk.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-054 (create) | `renders Email as a type="email" input that is still a textbox named Email`, `shows the app message for ada@ on submit and sends nothing, as the form has novalidate` | yes |
+| AC-051 (create) | `disables Cancel while the POST is held and stays on the create page when it is clicked`, `enables Cancel again after a 500 and it leads to the contacts list` | yes |
+
+**Mutation checks** (scratch copy, `node_modules` symlinked, deleted afterwards):
+| Mutation | Result |
+|---|---|
+| drop `noValidate` | killed (the new AC-054 behaviour test, plus spec 004's attribute test). jsdom does run interactive validation for `type="email"`, so the AC-054 test proves the app's message shows instead of the browser's |
+| Cancel `onClick` with no `preventDefault` | killed (held-POST test) |
+| `aria-disabled` always `'true'` | killed (after-500 test) |
+| no `aria-disabled` | killed (held-POST test) |
+
+**Other checks:**
+- **Cancel semantics:** this matches plan.md:66. Cancel stays a `Link` with an `href`, so it is still focusable and in the tab order. It is announced as disabled through `aria-disabled="true"`. React Router's `Link` runs the user's `onClick` first and skips navigation when `defaultPrevented` is set. Enter on a focused link fires `click`, so the same guard blocks keyboard activation. The test covers only the mouse click, which is the same code path, so this isn't a finding. A middle-click or Ctrl/Cmd+click can still open `/contacts` in a new tab. That's harmless (no navigation away from the form), and it isn't a finding.
+- **`type="email"` in real browsers:** browsers apply the same value sanitization as jsdom: the HTML spec strips leading/trailing ASCII whitespace and line breaks from an email input's value. So in the real app, padded input reaches the form already trimmed, and `toCreateContactRequest` trims again. In a controlled React input, the sanitized `.value` matches state, so React doesn't rewrite the field, and a trailing space typed mid-entry stays visible without being sent. Because of `noValidate`, no browser bubble blocks submit. Default UA styles don't paint `:invalid` before interaction.
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Should-fix | test-writer (needs owner approval: spec 004 test file) | web/src/features/contacts/NewContactPage.test.tsx:20-24 (`renderCreatePage`) | **Pre-existing since T-07, not caused by T-15.** Since T-07, a successful create navigates to `/contacts/{newId}`, and the detail page GETs `/api/contacts/00000000-0000-7000-8000-00000000ffff`. Five spec 004 tests don't register that GET, so MSW prints `intercepted a request without a matching request handler` for each: `sends one POST with the trimmed values of all six fields [AC-038]`, `sends the other five fields as null … [AC-034]`, `sends one POST with no error when every field is at exactly its maximum length [AC-034]`, `sends no second POST on a second click of the Saving… button [AC-039]` and `sends no second POST when Enter is pressed in First name [AC-039]`. The orchestrator's report listed only the first two. `onUnhandledRequest: 'error'` (web/src/test/setup.ts:6) doesn't fail them. In MSW 2.15, `'error'` logs to stderr and makes that `fetch` reject with a network `TypeError`. It doesn't throw into the test. TanStack Query catches the rejection, the detail page ends in its load-error state, and these tests assert only on the POSTs. So they pass, but the noise hides real stray requests, and the tests end on an error screen. | Setup only, no assertion change. Add one line at the top of `renderCreatePage()`: `serveContact(aContact({ id: '00000000-0000-7000-8000-00000000ffff' }))` (both helpers are already imported). The AC-052 tests that call `serveContact` with names still win, because `server.use` prepends. A scratch probe gave 0 MSW warnings and 41/41 passing in that file, twice. This is an edit to a spec 004 test file, so the owner must approve it first (e.g. as a plan amendment or a chore). Until then, treat it as a recommendation. |
+| 2 | Should-fix | implementer (plan/owner call) | web/src/features/contacts/ContactForm.tsx:155-163 | AC-051 says "show Cancel as disabled". Assistive tech gets `aria-disabled`, but a sighted user sees an unchanged, active-looking link that does nothing when clicked. No CSS targets `[aria-disabled='true']`. | Add a muted style for `a[aria-disabled='true']` in `ContactForm.module.css` (e.g. reduced opacity, `cursor: not-allowed`), or record that the plan intends no visual change. jsdom can't verify this, so check it by inspection and in the owner's NFR-008 visual check. |
+| 3 | Nit | planner (FINAL) | spec.md NFR-008 | The manual check doesn't mention the Email input. | At FINAL, add one step: in a real browser, type `  ada@example.com  ` and save, and confirm the stored email is trimmed. Type `ada@` and save, and confirm the app's `Must be a valid email address.` shows with no browser bubble. |
