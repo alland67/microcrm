@@ -264,7 +264,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `C/useContacts.ts` (`useUpdateContact`), `C/contactFormRules.ts` (`toUpdateContactRequest`), `C/EditContactPage.tsx`, `C/contactNotices.ts` (`updatedNotice`), `api/types.ts`
   - **Done when:** the ACs pass; cache actions follow the plan table (set detail, remove lists, then navigate with replace). The suite, lint, typecheck, and build are green.
 
-- [ ] T-18: Edit page: server validation, duplicate email, contact gone, unexpected failure, resubmitting
+- [x] T-18: Edit page: server validation, duplicate email, contact gone, unexpected failure, resubmitting — done 2026-12-08: toContactFormErrors update mode (404 → contactGone), contact-gone alert with Go to contacts, edit-page server errors from the mutation; 16 tests; review APPROVE, should-fix + nit applied (blocked-resubmit test over 500 and 404; typed values kept after failures)
   - **ACs:** AC-042, AC-043, AC-044, AC-045, AC-046
   - **Depends on:** T-17
   - **Tests (test-writer):**

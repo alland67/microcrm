@@ -6,7 +6,7 @@
 - [Route id vs API id](project_route_id_vs_api_id.md) — cache keys use route :id; contact.data.id misses on uppercase/N-format GUID URLs
 - [Plan case lists leave mutants](feedback_plan_mutation_lists.md) — mutate every validator bound/anchor; plan-listed cases missed day 00, ^ anchor
 - [Awaited invalidation](project_awaited_invalidation.md) — onSuccess returning invalidateQueries promise keeps isPending and delays success UI until refetch
-- [Server-error form parity](feedback_server_error_form_parity.md) — new forms skip ContactForm's hasFailedSubmit-on-server-error; probe 3 cases
+- [Server-error form parity](feedback_server_error_form_parity.md) — new forms skip hasFailedSubmit-on-server-error; probe 3 cases, client-blocked per alert branch
 - [Scratch cd guard](feedback_scratch_cd_guard.md) — use cd "$S" || exit and absolute paths; unguarded rm -rf src wiped backend once
 - [setQueryData refetch race](project_setquerydata_refetch_race.md) — same-page cache writes lose to in-flight refetch; not when navigation unmounts all observers (abort)
 - [Notice clear on start](feedback_notice_clear_on_start.md) — probe a repeat failure: alerts not cleared on start don't refocus/re-announce (T-14)

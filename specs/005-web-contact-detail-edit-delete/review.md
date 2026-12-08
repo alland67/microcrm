@@ -741,3 +741,42 @@ The fix is the same one I validated in scratch in the first review, so I didn't 
 | 1 | Nit | planner (record) | web/src/features/contacts/useContacts.ts:63-67 vs plan.md:36, plan.md:202 | The plan puts the update cache actions "in the page's per-call `onSuccess` in one synchronous callback". The code does `setQueryData` + `removeQueries(lists)` in the hook-level `onSuccess`, and `navigate(replace)` in the page's per-call `onSuccess`. The order the task requires (set detail → remove lists → navigate) still holds. TanStack runs the hook callback first, and it doesn't return a promise, so nothing is awaited (see the T-11 review). The split is arguably better: if the owner leaves with browser Back mid-save, the cache is still corrected (probe above). It also matches `useCreateContact`. | Amend plan.md:36/202 to describe the split as built. No code change. |
 | 2 | Nit | test-writer (optional) | web/src/features/contacts/EditContactPage.save.test.tsx | Keying `setQueryData` by `updated.id` instead of the route `id` survives every test. Fixture GUIDs are digits only (see the T-10 and T-13 reviews). The current code is correct. | Optional: an AC-047 variant with a GUID that has letters, routed in uppercase, where the response `id` is lowercase and the follow-up GET is held. It should assert that the heading shows the saved name. |
 | 3 | Nit | test-writer (optional) | web/src/features/contacts/EditContactPage.save.test.tsx:229-232 | After `followUp.resolve()`, the held GET answers with the pre-update contact, and the test asserts that the heading goes back to `Ada Lovelace`. It reads as if a revert after save is the expected behaviour. Really it only shows that the page displays what the server returns. | Have the follow-up GET return the saved contact (`Augusta`) and assert that heading, or add a comment saying the stale reply is a deliberate test artifact. |
+
+## T-18: 2026-12-08: APPROVE
+
+**Checks:** `npm --prefix web test`: 537 passed (537) · `npm --prefix web run lint` pass · `npm --prefix web run typecheck` pass · `prettier --check web/src/features/contacts` (read-only) clean. Running `EditContactPage.save.test.tsx` with `--reporter=verbose` gave 0 MSW "without a matching request handler" lines. The backend wasn't touched. No `.only`/`.skip`/`.todo` were added. The untracked `.vscode/` folder must stay out of the commit.
+
+**Spec 004 tests and create mode:** `contactFormErrors.test.ts` has only additions (a new `update mode` describe), and `NewContactPage*.test.tsx` have no diff. `toContactFormErrors(error)` defaults to `'create'`, and the 404 branch is gated on `mode === 'update'`, so create behaviour is unchanged. The unit test `still maps a 404 to the save-failed message in create mode and by default` pins this. The 404 check is `error instanceof ApiError && error.status === 404`, which is the same thing as plan.md:87's `isNotFound`.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-042 | `shows each 400 message verbatim under its field and keeps the values`, `shows a key that matches no field in an alert, verbatim, …`, `removes only the edited field's server error when it is edited`; unit `maps a validation error the same in update mode` | yes |
+| AC-043 | `shows the duplicate message under Email, focuses Email and keeps the values`; unit `maps a conflict the same in update mode` | yes |
+| AC-044 | `shows the contact-gone alert with a Go to contacts link and keeps the values` (also asserts that `Problem 404`, the API title, is never shown); unit `maps a 404 to contactGone …` | yes |
+| AC-045 | `shows the save-failed alert for %s …` (500, network error, 400 without errors; Save enabled; no gone link); unit table incl. a plain `Error`, with no `contactGone` key | yes |
+| AC-046 | `clears the duplicate message while the second attempt is held, then shows only the new error`, `shows no alert and the detail page with the updated notice when a retry succeeds after a 404`, `clears the old alert when a resubmit is blocked by a client rule, and sends no PUT` | yes, with one gap for the gone alert (Should-fix 1) |
+
+**How the errors clear.** `serverErrors` is `useMemo` over `updateContact.error`, so its identity changes only when the mutation's error changes. A new `mutate` creates a new mutation whose state is `pending` with `error: null`, so the memo becomes `null` while the request is pending. On top of that, `ContactForm.handleSubmit` sets `serverHidden` on every submit. That flag is what clears the old alert on a client-blocked resubmit, where no mutate happens and `error` keeps its old identity. A background refetch of the contact doesn't touch the mutation, so the errors survive it (probe 4).
+
+**Mutation checks** (scratch copy, `node_modules` symlinked, `src/features/contacts` tests, 320 tests):
+| Mutation | Result |
+|---|---|
+| contact-gone alert without `!serverHidden` (`ContactForm.tsx:159`) | **survived** (Should-fix 1) |
+| no `setHasFailedSubmit(true)` when server errors arrive | killed (spec 004 create test `shows the client rule instead of the duplicate message …`; the form is shared) |
+| no `setDismissed(new Set())` reset on new errors | killed (15) |
+
+**Probes** (scratch, not committed; all behaved correctly):
+1. **T-12 parity: live re-check after a server failure.** After a 500, clearing First name shows `Required.` without a resubmit. `ContactForm` sets `hasFailedSubmit` on server errors, and the edit page shares it. There's no edit-page test for this, but the spec 004 create test kills the mutant, and no T-18 AC states it.
+2. **Client-blocked resubmit after a 404.** The gone alert disappears. This is correct today, but untested (Should-fix 1).
+3. **The same 409 twice.** Email is focused again after focus was moved to Phone in between: a new error object means a new focus request.
+4. **A 404 on update, then a background refetch whose GET is a 404, with typed input.** The form, the typed Company value, and the gone alert all stay.
+5. **`Go to contacts`** navigates to `/contacts`.
+6. **Alerts are not focused.** After the 404, focus isn't inside the alert, which is consistent with spec 004.
+7. **A 400 on `email` and `lastName`** focuses Last name, the first field in form order.
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Should-fix | test-writer | web/src/features/contacts/EditContactPage.save.test.tsx:533 | The contact-gone alert is its own render branch (`ContactForm.tsx:159`), separate from the `form` alert. The client-blocked resubmit test only uses a 500, so dropping `!serverHidden` from the gone branch passes every test. After a 404, if the owner clears First name and submits, the gone alert would stay next to the new client error, which goes against AC-046. The code is correct now (probe 2). | Make that test an `it.each` over 500 (`SAVE_FAILED`) and 404 (`GONE_MESSAGE`). Or add a 404 case asserting that, after `user.clear(First name)` + Save, `queryByText(GONE_MESSAGE)` is null and only 1 PUT was recorded. |
+| 2 | Nit | test-writer (optional) | web/src/features/contacts/EditContactPage.save.test.tsx:304 | `expectValuesKept` compares against the loaded contact, and the AC-042..AC-045 tests save without typing anything. A form that reset to `initialValues` would still pass. "Keep the owner's input" is only really shown by the AC-042 edit-one-field test and the spec 004 create tests. | Change one field (e.g. Company) before Save in the AC-044/AC-045 tests and assert the typed value afterwards. |

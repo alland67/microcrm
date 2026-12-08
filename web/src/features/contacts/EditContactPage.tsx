@@ -1,5 +1,7 @@
+import { useMemo } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ContactForm } from './ContactForm'
+import { toContactFormErrors } from './contactFormErrors'
 import { toContactFormValues, toUpdateContactRequest } from './contactFormRules'
 import { contactLoadState } from './ContactLoadState'
 import { contactDisplayName } from './contactName'
@@ -14,6 +16,10 @@ export function EditContactPage() {
   const navigate = useNavigate()
   const detailPath = `/contacts/${encodeURIComponent(id)}`
 
+  const { error } = updateContact
+  // Memoised: the form resets its per-attempt state when this identity changes.
+  const serverErrors = useMemo(() => (error ? toContactFormErrors(error, 'update') : null), [error])
+
   // Data first: once loaded, the form stays mounted even if a background refetch fails.
   if (!contact.data) return contactLoadState(contact)
 
@@ -23,7 +29,7 @@ export function EditContactPage() {
       <ContactForm
         initialValues={toContactFormValues(contact.data)}
         isSaving={updateContact.isPending}
-        serverErrors={null}
+        serverErrors={serverErrors}
         onSubmit={(values) =>
           updateContact.mutate(toUpdateContactRequest(values), {
             onSuccess: (updated) =>

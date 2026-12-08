@@ -11,7 +11,7 @@ import {
   type ContactFormField,
   type ContactFormValues,
 } from './contactFormRules'
-import type { ContactFormServerErrors } from './contactFormErrors'
+import { CONTACT_GONE_MESSAGE, type ContactFormServerErrors } from './contactFormErrors'
 import styles from './ContactForm.module.css'
 
 type ContactFormProps = {
@@ -154,6 +154,12 @@ export function ContactForm({
           {serverErrors.form.map((message, index) => (
             <p key={index}>{message}</p>
           ))}
+        </ErrorAlert>
+      )}
+      {!serverHidden && serverErrors?.contactGone && (
+        <ErrorAlert>
+          <p>{CONTACT_GONE_MESSAGE}</p>
+          <Link to="/contacts">Go to contacts</Link>
         </ErrorAlert>
       )}
       <div className={styles.actions}>

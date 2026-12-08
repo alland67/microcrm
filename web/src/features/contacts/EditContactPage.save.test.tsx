@@ -6,6 +6,7 @@ import type { Contact } from '../../api/types'
 import { deferred, type Deferred } from '../../test/deferred'
 import { serveContact } from '../../test/msw/contactHandlers'
 import { aContact, contactsPage } from '../../test/msw/fixtures'
+import { conflictProblem, problemJson, validationProblem } from '../../test/msw/problems'
 import { recordRequests } from '../../test/msw/requests'
 import { server } from '../../test/msw/server'
 import { renderWithProviders } from '../../test/renderWithProviders'
@@ -288,4 +289,273 @@ describe('Edit contact page: after a successful save', () => {
     expect(await screen.findByRole('table', { name: 'Contacts' })).toBeInTheDocument()
     expect(listGets(requests)).toHaveLength(2)
   })
+})
+
+const GONE_MESSAGE = "This contact no longer exists, so your changes can't be saved."
+const SAVE_FAILED = "The contact couldn't be saved. Try again."
+const DUPLICATE = 'A contact with this email already exists.'
+const LAST_LONG = 'Must be 100 characters or fewer.'
+const EMAIL_INVALID = 'Must be a valid email address.'
+
+async function save(user: ReturnType<typeof renderEditPage>['user']) {
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+}
+
+function expectValuesKept(contact: Contact, typed: Partial<Contact> = {}) {
+  const expected = { ...contact, ...typed }
+  expect(field('First name')).toHaveValue(expected.firstName)
+  expect(field('Last name')).toHaveValue(expected.lastName)
+  expect(field('Email')).toHaveValue(expected.email)
+  expect(field('Phone')).toHaveValue(expected.phone)
+  expect(field('Company')).toHaveValue(expected.company)
+  expect(field('Notes')).toHaveValue(expected.notes)
+}
+
+function expectStillOnEditPage(contact: Contact, getLocation: () => { pathname: string }) {
+  expect(getLocation().pathname).toBe(editRoute(contact))
+  expect(screen.getByRole('heading', { level: 1, name: 'Edit contact' })).toBeInTheDocument()
+}
+
+describe('Edit contact page: server validation errors', () => {
+  it('shows each 400 message verbatim under its field and keeps the values [AC-042]', async () => {
+    const contact = fullContact()
+    const { user, getLocation } = renderEditPage(contact)
+    await loaded()
+    server.use(
+      http.put(`/api/contacts/${contact.id}`, () =>
+        validationProblem({ lastName: [LAST_LONG], email: [EMAIL_INVALID] }),
+      ),
+    )
+
+    await save(user)
+
+    expect(await screen.findByText(LAST_LONG)).toBeInTheDocument()
+    expect(field('Last name')).toHaveAccessibleDescription(LAST_LONG)
+    expect(field('Last name')).toHaveAttribute('aria-invalid', 'true')
+    expect(field('Email')).toHaveAccessibleDescription(EMAIL_INVALID)
+    expect(field('Email')).toHaveAttribute('aria-invalid', 'true')
+    for (const label of ['First name', 'Phone', 'Company', 'Notes'] as const) {
+      expect(field(label)).not.toHaveAttribute('aria-invalid', 'true')
+    }
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expectValuesKept(contact)
+    expectStillOnEditPage(contact, getLocation)
+  })
+
+  it('shows a key that matches no field in an alert, verbatim, and keeps the values [AC-042]', async () => {
+    const contact = fullContact()
+    const { user, getLocation } = renderEditPage(contact)
+    await loaded()
+    server.use(
+      http.put(`/api/contacts/${contact.id}`, () =>
+        validationProblem({ nickname: ['Something odd.'] }),
+      ),
+    )
+
+    await save(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something odd.')
+    for (const label of [
+      'First name',
+      'Last name',
+      'Email',
+      'Phone',
+      'Company',
+      'Notes',
+    ] as const) {
+      expect(field(label)).not.toHaveAttribute('aria-invalid', 'true')
+    }
+    expectValuesKept(contact)
+    expectStillOnEditPage(contact, getLocation)
+  })
+
+  it("removes only the edited field's server error when it is edited [AC-042]", async () => {
+    const contact = fullContact()
+    const { user } = renderEditPage(contact)
+    await loaded()
+    server.use(
+      http.put(`/api/contacts/${contact.id}`, () =>
+        validationProblem({ lastName: [LAST_LONG], email: [EMAIL_INVALID] }),
+      ),
+    )
+    await save(user)
+    await screen.findByText(LAST_LONG)
+
+    await user.type(field('Last name'), 'x')
+
+    expect(screen.queryByText(LAST_LONG)).not.toBeInTheDocument()
+    expect(field('Last name')).not.toHaveAttribute('aria-invalid', 'true')
+    expect(field('Email')).toHaveAttribute('aria-invalid', 'true')
+    expect(field('Email')).toHaveAccessibleDescription(EMAIL_INVALID)
+  })
+})
+
+describe('Edit contact page: duplicate email', () => {
+  it('shows the duplicate message under Email, focuses Email and keeps the values [AC-043]', async () => {
+    const contact = fullContact()
+    const { user, getLocation } = renderEditPage(contact)
+    await loaded()
+    server.use(http.put(`/api/contacts/${contact.id}`, () => conflictProblem()))
+
+    await save(user)
+
+    expect(await screen.findByText(DUPLICATE)).toBeInTheDocument()
+    expect(field('Email')).toHaveAccessibleDescription(DUPLICATE)
+    expect(field('Email')).toHaveAttribute('aria-invalid', 'true')
+    await waitFor(() => {
+      expect(field('Email')).toHaveFocus()
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expectValuesKept(contact)
+    expectStillOnEditPage(contact, getLocation)
+  })
+})
+
+describe('Edit contact page: the contact was deleted', () => {
+  it('shows the contact-gone alert with a Go to contacts link and keeps the values [AC-044]', async () => {
+    const contact = fullContact()
+    const { user, getLocation } = renderEditPage(contact)
+    await loaded()
+    server.use(http.put(`/api/contacts/${contact.id}`, () => problemJson(404)))
+    await replace(user, 'Company', 'Difference Engines Ltd')
+
+    await save(user)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(GONE_MESSAGE)
+    expect(within(alert).getByRole('link', { name: 'Go to contacts' })).toHaveAttribute(
+      'href',
+      '/contacts',
+    )
+    for (const label of [
+      'First name',
+      'Last name',
+      'Email',
+      'Phone',
+      'Company',
+      'Notes',
+    ] as const) {
+      expect(field(label)).not.toHaveAttribute('aria-invalid', 'true')
+    }
+    expect(document.body).not.toHaveTextContent('Problem 404')
+    expectValuesKept(contact, { company: 'Difference Engines Ltd' })
+    expectStillOnEditPage(contact, getLocation)
+  })
+})
+
+describe('Edit contact page: unexpected failures', () => {
+  it.each([
+    ['a 500', () => problemJson(500)],
+    ['a network error', () => HttpResponse.error()],
+    ['a 400 without errors', () => problemJson(400)],
+  ])(
+    'shows the save-failed alert for %s, keeps the values and re-enables Save [AC-045]',
+    async (_label, respond) => {
+      const contact = fullContact()
+      const { user, getLocation } = renderEditPage(contact)
+      await loaded()
+      server.use(http.put(`/api/contacts/${contact.id}`, respond))
+      await replace(user, 'Company', 'Difference Engines Ltd')
+
+      await save(user)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(SAVE_FAILED)
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+      expect(screen.queryByRole('link', { name: 'Go to contacts' })).not.toBeInTheDocument()
+      expectValuesKept(contact, { company: 'Difference Engines Ltd' })
+      expectStillOnEditPage(contact, getLocation)
+    },
+  )
+})
+
+describe('Edit contact page: resubmitting after a failure', () => {
+  it('clears the duplicate message while the second attempt is held, then shows only the new error [AC-046]', async () => {
+    const contact = fullContact()
+    const { user, requests } = renderEditPage(contact)
+    await loaded()
+    const gate = deferred()
+    let calls = 0
+    server.use(
+      http.put(`/api/contacts/${contact.id}`, async () => {
+        calls += 1
+        if (calls === 1) return conflictProblem()
+        await gate.promise
+        return validationProblem({ phone: ['Must be 50 characters or fewer.'] })
+      }),
+    )
+    await save(user)
+    await screen.findByText(DUPLICATE)
+
+    await save(user)
+
+    await screen.findByRole('button', { name: 'Saving…' })
+    expect(screen.queryByText(DUPLICATE)).not.toBeInTheDocument()
+    expect(field('Email')).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    gate.resolve()
+
+    expect(await screen.findByText('Must be 50 characters or fewer.')).toBeInTheDocument()
+    expect(field('Phone')).toHaveAttribute('aria-invalid', 'true')
+    expect(field('Email')).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByText(DUPLICATE)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(puts(requests)).toHaveLength(2)
+  })
+
+  it('shows no alert and the detail page with the updated notice when a retry succeeds after a 404 [AC-046]', async () => {
+    const contact = fullContact()
+    const { user, getLocation } = renderEditPage(contact)
+    await loaded()
+    let calls = 0
+    server.use(
+      http.put(`/api/contacts/${contact.id}`, async ({ request }) => {
+        calls += 1
+        if (calls === 1) return problemJson(404)
+        const body = (await request.json()) as Record<string, unknown>
+        return HttpResponse.json({ ...contact, ...body })
+      }),
+    )
+    await save(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent(GONE_MESSAGE)
+
+    await save(user)
+
+    await waitFor(() => {
+      expect(getLocation().pathname).toBe(`/contacts/${contact.id}`)
+    })
+    expect(
+      await within(screen.getByRole('status', { name: 'Notifications' })).findByText(
+        'Contact "Ada Lovelace" updated.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(GONE_MESSAGE)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['a 500', () => problemJson(500), SAVE_FAILED],
+    ['a 404', () => problemJson(404), GONE_MESSAGE],
+  ])(
+    'clears the old alert after %s when a resubmit is blocked by a client rule, and sends no PUT [AC-046]',
+    async (_label, respond, message) => {
+      const contact = fullContact()
+      const { user, requests } = renderEditPage(contact)
+      await loaded()
+      server.use(http.put(`/api/contacts/${contact.id}`, respond))
+      await save(user)
+      expect(await screen.findByRole('alert')).toHaveTextContent(message)
+      expect(puts(requests)).toHaveLength(1)
+
+      await user.clear(field('First name'))
+      await save(user)
+
+      expect(await screen.findByText('Required.')).toBeInTheDocument()
+      expect(field('First name')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.queryByText(message)).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      await settle()
+      expect(puts(requests)).toHaveLength(1)
+    },
+  )
 })
