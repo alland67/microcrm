@@ -14,3 +14,4 @@
 - [Local UI state across load states](feedback_page_local_ui_state_across_load_states.md) — dialog-open useState above a load-state early return reappears after Try again
 - [Inert vs live region](feedback_inert_live_region_timing.md) — passive-effect inert restore: dialog-triggered notice lands while #root inert; removeQueries order untestable
 - [Shared predicate wiring](project_shared_predicate_wiring.md) — mutate call sites too: inline broader predicate in hooks survived T-21 (unit table only)
+- [FINAL roll-up recipe](feedback_final_traceability_rollup.md) — AC IDs collide across specs; roll up only titles added on the branch; check `-` lines everywhere

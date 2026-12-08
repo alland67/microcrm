@@ -1,6 +1,6 @@
 # 005: Web: contact detail, edit, delete, and that contact's to-dos
 
-**Status:** Approved
+**Status:** Approved (Done pending the owner's NFR-008 manual check; see review.md FINAL)
 **Type:** Feature
 **Author:** Allan Downs with planner
 **Created:** 2026-12-07  **Approved:** 2026-12-07
@@ -213,4 +213,21 @@ None.
 - [x] U4: After create, navigate with replace to the new contact's detail page with a "created" notice (resolves spec 004 Q7; supersedes spec 004 AC-045 and replaces AC-046).
 
 ## Implementation notes
-_Added by documenter after completion: links to main modules and tests._
+Built on `feat/005-web-contact-detail-edit-delete` (T-01 to T-21, FINAL review APPROVE 2026-12-08). Web only; no API, dependency or migration change. Modules (under `web/src/`):
+- `api/client.ts` (`apiPut`, `apiDelete`, 204 to `undefined`, `isNotFound`), `api/types.ts` (`Todo`, `CreateTodoRequest`, `UpdateContactRequest`)
+- `lib/queryClient.ts` (`shouldRetryQuery`, `refetchUnlessNotFound`, `createQueryClient`; AC-061), `lib/notice.ts` + `lib/useNoticeHere.ts` (notices in history state; AC-004, AC-005)
+- `components/AppLayout.tsx` (Notifications region), `components/ErrorAlert.tsx` (NFR-006), `components/ModalDialog.tsx` (ADR-0011; NFR-007)
+- `features/contacts/`: `ContactDetailPage`, `EditContactPage`, `ContactForm` (`initialValues`, `type="email"`, Cancel disabled while saving), `DeleteContactDialog`, `ContactLoadState.tsx`, `ContactNotFound`, `ContactDetails`, `useContacts.ts` (`contactKeys`, `useContact`, `useUpdateContact`, `useDeleteContact(id, onDeleted)`), `contactNotices.ts`
+- `features/todos/`: `ContactTodosSection`, `TodoItem`, `AddTodoForm`, `useTodos.ts` (`todoKeys`), `todoFormRules`, `todoFormErrors`, `todoText`
+
+Tests: co-located `*.test.ts(x)` (571 web tests in 26 files; backend untouched, 649 pass). AC to test mapping: `tasks.md` Traceability and the roll-up in `review.md` (FINAL). AC IDs repeat across specs, so find tests through those tables, not by grepping an AC ID.
+
+As-built details worth knowing (full text in `plan.md`, "As built" notes, `docs/architecture.md` and `docs/conventions.md`):
+- The detail page is error first and the edit page is data first (typed values survive a failed background refetch, AC-049); both use `contactLoadState`.
+- The add form sits directly under the `To-dos` heading, above the list (owner decision, T-10).
+- A 404 is final for focus and reconnect refetches (T-21); focus returns to a toggled checkbox, or to the "no longer exists" alert on a 404 (owner decision, T-13/T-14).
+- Spec 004 AC-045 and AC-046 are superseded by AC-052 and AC-053 here; the spec 004 test edits are recorded in `specs/004-web-contacts-list-create/spec.md`.
+
+Open follow-ups (none block this spec; in `docs/roadmap.md`): the to-dos section alert cleared on success (can hide another item's failure); `Content-Type` sent with no body; optional test nits; Bash `PreToolUse` guard for the harness (urgent).
+
+**Pending before Status becomes Done:** the owner runs the NFR-008 checklist (`tasks.md`, FINAL, steps 1 to 10, including the real-browser dialog, screen-reader announcements and the partial due-date entry that jsdom can't simulate) and records pass/fail in `review.md`.

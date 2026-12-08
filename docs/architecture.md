@@ -2,7 +2,7 @@
 
 > Living description of the system **as it is**. Maintained by the planner (/plan) and documenter (/document).
 
-**Last updated:** 2026-10-07 (spec 004)
+**Last updated:** 2026-12-08 (spec 005)
 
 ## Overview
 MicroCRM lets a user manage **contacts** and **to-dos** (optionally linked to a contact). A React single-page app talks to an ASP.NET Core REST API backed by SQLite.
@@ -26,11 +26,12 @@ In development, Vite serves the SPA and proxies `/api` to the API on `http://loc
 | Todos feature | `src/MicroCrm.Api/Features/Todos/` | `Todo` entity (`Complete`/`Reopen` rules), `TodoDtos`, `TodoInput` (trim + validate), `TodoListQuery` (paging, `status`, `contactId`), `TodosEndpoints` (create, get by id, list, update, delete, complete, reopen, and `GET /api/contacts/{id}/todos`) | built (spec 003) |
 | Data | `src/MicroCrm.Api/Data/` | `AppDbContext`, `ContactConfiguration` (NOCASE collations, unique `Email` index), `TodoConfiguration` (tick converters, FK `ON DELETE SET NULL`, indexes, `CK_Todos_DoneState`), `SqliteErrors` (unique-violation 2067 and foreign-key-violation 787 checks), `Migrations/` | built |
 | Common | `src/MicroCrm.Api/Common/` | `Paging.cs` (`ListQuery.Parse`, `PagedResponse<T>`), `LikePattern` (escape for `LIKE ... ESCAPE '\'`), `TextNormalization.TrimToNull` | built |
-| Web API client | `web/src/api/` | `client.ts`: the only place that calls `fetch`; `apiGet`/`apiPost` on relative `/api/...` URLs; turns every non-2xx, unreadable body and network failure into one `ApiError` (`kind` `validation` \| `conflict` \| `unexpected`, status, parsed ProblemDetails, field errors). `types.ts`: hand-written DTOs | built (spec 004) |
-| Web routing and shell | `web/src/main.tsx`, `App.tsx`, `components/AppLayout.tsx` | React Router declarative mode (ADR-0010): `main.tsx` wraps `<App />` in `BrowserRouter` and `QueryClientProvider`; `App.tsx` declares the only `<Routes>`: `/` redirects (replace) to `/contacts`, `/contacts`, `/contacts/new`, and `*` renders "Page not found", all inside the `AppLayout` route (header and nav) | built (spec 004) |
-| Web features | `web/src/features/contacts/` | `ContactsPage` (list, search, paging; state in the address), `NewContactPage` + `ContactForm` (create), `useContacts.ts` (TanStack Query hooks, key `['contacts', { page, search }]`), pure modules `listParams`, `contactFormRules`, `contactFormErrors`, `contactName`; plain CSS modules | built (spec 004) |
-| Web components and lib | `web/src/components/`, `web/src/lib/` | Shared presentational pieces (`AppLayout`, `Pagination`, `NotFoundPage`, `FieldError.module.css`); `lib/validationMessages.ts` holds the ADR-0006 message texts once | built (spec 004) |
-| Web test utilities | `web/src/test/` | `setup.ts` (MSW server, `onUnhandledRequest: 'error'`), `msw/` (`handlers`, `server`, `fixtures`, `problems`, `requests`), `renderWithProviders.tsx`, `deferred.ts` | built (spec 004) |
+| Web API client | `web/src/api/` | `client.ts`: the only place that calls `fetch`; `apiGet`/`apiPost`/`apiPut`/`apiDelete` on relative `/api/...` URLs; a 204 resolves with `undefined` (no body read); turns every non-2xx, unreadable body and network failure into one `ApiError` (`kind` `validation` \| `conflict` \| `unexpected`, status, parsed ProblemDetails, field errors); `isNotFound(error)` recognizes a 404 (kind `unexpected`, status 404). `types.ts`: hand-written DTOs (`Contact`, `Todo`, requests) | built (spec 004, 005) |
+| Web routing and shell | `web/src/main.tsx`, `App.tsx`, `components/AppLayout.tsx` | React Router declarative mode (ADR-0010): `main.tsx` wraps `<App />` in `BrowserRouter` and a `QueryClientProvider` whose client comes from `createQueryClient()`; `App.tsx` declares the only `<Routes>` (see Web routes), all inside the `AppLayout` route: header, nav, and the always-present Notifications region (`role="status"`, name "Notifications") above `<main>` | built (spec 004, 005) |
+| Web contacts feature | `web/src/features/contacts/` | Pages `ContactsPage` (list, search, paging; state in the address; Name links to the contact), `NewContactPage`, `ContactDetailPage` (contact, to-dos section, delete dialog), `EditContactPage`; `ContactForm` (create and edit, `initialValues`), `ContactDetails`, `ContactNotFound`, `ContactLoadState.tsx` (`contactLoadState`: not found, loading, or load error, shared by detail and edit), `DeleteContactDialog`; `useContacts.ts` (`contactKeys`, `useContactsList`, `useContact`, `useCreateContact`, `useUpdateContact`, `useDeleteContact`); pure modules `listParams`, `contactFormRules`, `contactFormErrors`, `contactName`, `contactNotices`; plain CSS modules | built (spec 004, 005) |
+| Web to-dos feature | `web/src/features/todos/` | `ContactTodosSection` (heading, add form, then loading / error / empty / list; section-level alert for complete/reopen), `TodoItem` (checkbox per to-do, own mutation), `AddTodoForm`; `useTodos.ts` (`todoKeys`, `useContactTodos`, `useCreateTodo`, `useSetTodoDone`); pure modules `todoFormRules`, `todoFormErrors`, `todoText`. Used by the contact detail page; spec 006 reuses it | built (spec 005) |
+| Web components and lib | `web/src/components/`, `web/src/lib/` | Shared presentational pieces: `AppLayout`, `Pagination`, `NotFoundPage`, `ErrorAlert` (the one `role="alert"` style), `ModalDialog` (ADR-0011), `FieldError.module.css`. `lib/validationMessages.ts` (ADR-0006 texts, once), `lib/notice.ts` + `lib/useNoticeHere.ts` (notice in history state), `lib/queryClient.ts` (`shouldRetryQuery`, `refetchUnlessNotFound`, `createQueryClient`) | built (spec 004, 005) |
+| Web test utilities | `web/src/test/` | `setup.ts` (MSW server, `onUnhandledRequest: 'error'`), `msw/` (`handlers`, `server`, `fixtures` incl. `aTodo`/`todosPage`, `problems`, `requests`, `contactHandlers` with `serveContact`), `renderWithProviders.tsx` (`routeState`), `deferred.ts` | built (spec 004, 005) |
 
 ### Error pipeline (Program.cs, all environments)
 `AddProblemDetails()` -> `UseExceptionHandler()` -> `UseStatusCodePages()`, with `RouteHandlerOptions.ThrowOnBadRequest = false`.
@@ -76,11 +77,40 @@ Index `IX_Todos_IsDone_DueDate` (`IsDone`, `DueDate`) exists for the status filt
 | `/` | redirect (replace) to `/contacts` |
 | `/contacts?search=&page=` | contacts list; the search term and page live in the query string (page size fixed at 20) |
 | `/contacts/new` | create form |
-| anything else | "Page not found" |
+| `/contacts/:id` | contact detail: details, Edit link, Delete contact, and that contact's to-dos (list, add, complete/reopen) |
+| `/contacts/:id/edit` | edit form, prefilled |
+| anything else | "Page not found" (including `/contacts/{id}/whatever`) |
+
+`:id` is whatever is in the address; an id that isn't a GUID reaches the API, which answers 404, and the page shows "Contact not found". `contacts/new` is a static segment, so it outranks `:id`.
 
 List flow: address -> `readListParams` (trim, validate; invalid page falls back to 1) -> `useContactsList` with key `['contacts', { page, search }]` -> `apiGet` -> `GET /api/contacts?page&pageSize=20[&search]`. A search or page change pushes a history entry, so Back restores the view. An over-long search term (over 254 after trimming) in the address shows the max-length message and sends no request.
 
-Create flow: `validateContactForm` (mirrors `ContactInput`) -> `apiPost` `POST /api/contacts` -> on success `removeQueries(['contacts'])` and `navigate('/contacts', { state: { createdContactName } })`, so the list mounts loading and shows a `status` confirmation. On failure `ApiError` -> `contactFormErrors` -> field errors (400 with `errors`, 409 shown as the fixed text `A contact with this email already exists.` under Email) or a form-level alert (anything else).
+Create flow: `validateContactForm` (mirrors `ContactInput`) -> `apiPost` `POST /api/contacts` -> on success `removeQueries(contactKeys.all)` and `navigate('/contacts/{newId}', { replace: true, state: noticeState(...) })`, so Back skips the create form, the detail page shows `Contact "{name}" created.` in the Notifications region, and the list mounts loading when next opened. On failure `ApiError` -> `contactFormErrors` -> field errors (400 with `errors`, 409 shown as the fixed text `A contact with this email already exists.` under Email) or a form-level alert (anything else). Cancel is disabled (`aria-disabled`, navigation prevented) while the request is in flight. Email is `type="email"` with `noValidate`, so only the app's own messages show.
+
+Query keys (all from key factories, see conventions): `['contacts', 'list', { page, search }]`, `['contacts', 'detail', id]`, `['todos', 'contact', id]`. Cache rules, keyed by the **route** id:
+
+| Event | Cache action |
+|---|---|
+| Create succeeds | `removeQueries(['contacts'])`, then navigate |
+| Update succeeds | hook: `setQueryData(detail(id), updated)` and `removeQueries(['contacts', 'list'])`; the edit page's per-call `onSuccess` then navigates (replace) to the detail page with the updated notice |
+| Delete succeeds or 404s | `useDeleteContact(id, onDeleted)`: `onDeleted` navigates to `/contacts` (replace, deleted notice) first, then in the same synchronous `onSuccess` `removeQueries(['contacts'])` and `removeQueries(['todos'])`. A 404 counts as success (already deleted). The "navigate first" order is checked by inspection: `removeQueries` doesn't notify observers, so a test can't see it |
+| To-do added | `void invalidateQueries(['todos', 'contact', id])` (not awaited, so a slow reload can't hold the form on "Adding…") |
+| Complete/reopen 200 | `setQueryData` replaces the item with the response (no optimistic change); if a to-dos fetch for that key is in flight, `void invalidateQueries` restarts it so its older answer can't overwrite the new state |
+| Complete/reopen 404 | `void invalidateQueries(['todos', 'contact', id])` so the deleted to-do drops out |
+
+Detail flow (`/contacts/:id`): `useContact(id)` -> `GET /api/contacts/{id}`; `useContactTodos(id)` (enabled once the contact has loaded) -> `GET /api/contacts/{id}/todos?page=1&pageSize=100`, no `status`, open and done mixed in the API's order. The page is **error first**: `contactLoadState` shows Contact not found (contact 404, or a to-dos 404 for a deleted contact), `Loading contact…`, or the load error with "Try again", otherwise the content. The to-dos section shows, in order, the `To-dos` heading, the add form (in every state), the section alert, then loading / error with "Try again" / empty / count and list. `dueDate` is shown as the returned `YYYY-MM-DD` string (`Due 2026-03-01`), never through `Date`, so it is the same in every time zone. No overdue marker (spec 006 decides).
+
+Edit flow (`/contacts/:id/edit`): the page is **data first**: once `useContact` has data, `ContactForm` stays mounted (with `initialValues` read once) whatever a background refetch does, so typed values survive. Before that it shows the same loading / not found / error states through `contactLoadState`. Save sends a full-replace `PUT /api/contacts/{id}` with all six trimmed fields, even when nothing changed; 400 / 409 / 404 (contact gone, with a link to the list) / other failures map through `toContactFormErrors(error, 'update')`; success replaces the edit page with the detail page and shows the updated notice.
+
+Add to-do flow: `validateTodoForm` (title required, at most 200; due date a real `YYYY-MM-DD` day, and an incomplete native date entry, which the browser reports as `badInput`, is rejected rather than dropped) -> `POST /api/todos` with `title`, `notes: null`, `dueDate`, `contactId` -> on 201: clear the form, focus Title, `useNoticeHere()` shows `To-do "{title}" added.`, refetch. A 400 `contactId` entry means the contact is gone (alert with a link to the list; the API's message is never shown); `title`/`dueDate` messages show under their fields; other keys in an alert.
+
+Complete/reopen flow: each `TodoItem` owns its mutation (`POST /api/todos/{id}/complete|reopen`, no body), so only that checkbox is disabled while pending. The box changes only after the 200. On settling, focus returns to the checkbox if it fell to `body`; on a 404 the section's "This to-do no longer exists." alert takes focus instead. The section shows only the latest failure; a success also clears it (known follow-up, see Known risks).
+
+Delete flow: "Delete contact" opens `DeleteContactDialog` (`ModalDialog`, ADR-0011) with focus on Cancel. Delete sends `DELETE /api/contacts/{id}`; while pending both buttons are disabled, it reads `Deleting…` and Escape is ignored; on failure the dialog stays open with an alert. The API unlinks the contact's to-dos (`ContactId` becomes null, ADR-0008), which the dialog text promises.
+
+Notices: an action's `navigate(..., { state: noticeState(text) })` puts `{ notice }` in history state; `AppLayout` renders it inside the always-present `role="status"` "Notifications" region through `readNotice` (a malformed state shows nothing). Any other navigation has no such state, so the notice is gone. The `<p>` is keyed by `location.key`, so a repeated identical notice is announced again.
+
+Retry policy: `createQueryClient()` gives queries `shouldRetryQuery` (no retry on a 4xx, one retry otherwise, so a failed load shows its error after about 1 s, not 7 s) and leaves mutations at TanStack's default (no retry). `useContact` and `useContactTodos` don't refetch on focus or reconnect while their last error is a 404 (`refetchUnlessNotFound`).
 
 ## Key flows
 - **Create:** `ContactInput.Parse` -> insert -> unique-violation (SQLite 2067) maps to 409.
@@ -105,8 +135,8 @@ Create flow: `validateContactForm` (mirrors `ContactInput`) -> `apiPost` `POST /
 |---|---|---|---|
 | API integration | xUnit v3 + WebApplicationFactory + named shared-cache in-memory SQLite (ADR-0005) | `tests/MicroCrm.Api.Tests/Integration/` | HTTP contract per AC: status, headers, body, persistence |
 | API unit | xUnit v3 | `tests/MicroCrm.Api.Tests/Unit/` | Pure rules: `ContactInput`, `TodoInput`, `TodoListQuery`, `Todo`, `ListQuery`, `LikePattern` |
-| Web component | Vitest + Testing Library + user-event + MSW | `web/src/**/*.test.tsx` | UI behavior per AC against mocked API; page tests render `<App />` through `renderWithProviders` (`MemoryRouter`, fresh `QueryClient`) |
-| Web unit | Vitest | `web/src/**/*.test.ts` | Pure modules: `listParams`, `contactFormRules`, `contactFormErrors`, `contactName`, `api/client` |
+| Web component | Vitest + Testing Library + user-event + MSW | `web/src/**/*.test.tsx` | UI behavior per AC against mocked API; page tests render `<App />` through `renderWithProviders` (`MemoryRouter`, fresh `QueryClient`, optional `routeState`). 571 tests in 26 files after spec 005 |
+| Web unit | Vitest | `web/src/**/*.test.ts` | Pure modules: `listParams`, `contactFormRules`, `contactFormErrors`, `contactName`, `todoFormRules`, `todoFormErrors`, `todoText`, `notice`, `api/client`, `lib/queryClient` |
 | End-to-end | (later) Playwright | `web/e2e/` | A few critical journeys across both tiers |
 
 ## Known risks & tech debt
@@ -116,11 +146,15 @@ Create flow: `validateContactForm` (mirrors `ContactInput`) -> `apiPost` `POST /
 - **Log noise on expected 400/409.** EF Core logs a `fail:` entry with a stack trace (`Microsoft.EntityFrameworkCore.Update`) for every expected unknown-contact 400 and duplicate-email 409. No values are logged (parameters show as `'?'`). Consider filtering that category if it matters.
 - The status filters scan `Todos` rather than seek `IX_Todos_IsDone_DueDate`, because EF Core emits `NOT ("IsDone")`; without `ANALYZE` SQLite scans. Measured with 10,000 to-dos the slowest request took 31.5 ms (NFR-003 limit 500 ms), so nothing to do until a measured need.
 - Spec 001's `AlterColumn` migrations log an EF Core warning at startup on a fresh database: "PRAGMA foreign_keys = 0 cannot be executed in a transaction". It is harmless for the local SQLite file; ignore it.
-- **TanStack retry delay (web).** `main.tsx` uses the `QueryClient` defaults (3 retries with backoff), so a failed list shows its error after about 7 s in the real app. Tests use `retry: false`, so they don't show it. Follow-up in the roadmap.
-- **The create confirmation lives in history state.** `navigate('/contacts', { state })` keeps it in the history entry, so a reload or Back to that entry shows it again. Any search or page change creates a new entry without it.
+- **Notices live in history state.** The entry keeps the notice, so a reload or Back to that entry shows it again (accepted). A navigation to another address has none.
+- **Concurrent to-do toggles and the section alert.** A successful complete/reopen clears the section's alert, so if toggle B fails while A is pending and A then succeeds, B's failure alert disappears (the checkbox still shows the true state). Roadmap follow-up; fix test-first when spec 006 reuses the section.
+- **`Content-Type` without a body.** The shared POST path sends `Content-Type: application/json` even when there is no body (complete/reopen). Harmless with this API; a stricter server or proxy could reject it. Roadmap follow-up.
+- **Contact pages show at most 100 to-dos.** One request, `Showing {n} of {total} to-dos.` beyond that; no paging until spec 006's to-dos page.
+- **Last-write-wins edits.** The edit form overwrites changes made elsewhere since the page loaded; only a deleted contact is detected (spec 002 has no concurrency control).
+- **Real-browser modality is checked by hand.** jsdom doesn't enforce `inert`; tests assert the attribute. The delete dialog's mouse and screen-reader behavior is spec 005's NFR-008 manual check (pending).
 - **Production hosting needs an `index.html` fallback.** Deep links such as `/contacts/new` only work when the host serves `index.html` for unknown paths (the Vite dev server does). Deployment isn't decided (ADR-0010).
 - **JS and .NET whitespace differ.** The client rules use JS `trim()` and `\s`; the API uses .NET `Trim()` and `char.IsWhiteSpace`. They disagree on a few exotic characters (for example U+0085 and U+FEFF). The API stays the source of truth and its field errors are shown (AC-040). Lengths are UTF-16 code units on both sides.
 - Frontend DTO types are hand-written and can drift from the API. Mitigation: reviewer checks both sides for API tasks; consider OpenAPI type generation later (ADR).
 
 ## Decisions
-See `docs/adr/`, especially ADR-0002 (stack), ADR-0003 (case-insensitive SQLite), ADR-0004 (validation and errors), ADR-0005 (test database), ADR-0006 (validation message style), ADR-0007 (date-only `dueDate`), ADR-0008 (contact link enforced by a foreign key), ADR-0009 (to-do timestamps as UTC ticks), ADR-0010 (client-side routing with React Router, declarative mode).
+See `docs/adr/`, especially ADR-0002 (stack), ADR-0003 (case-insensitive SQLite), ADR-0004 (validation and errors), ADR-0005 (test database), ADR-0006 (validation message style), ADR-0007 (date-only `dueDate`), ADR-0008 (contact link enforced by a foreign key), ADR-0009 (to-do timestamps as UTC ticks), ADR-0010 (client-side routing with React Router, declarative mode), ADR-0011 (accessible modal dialog without a dependency).

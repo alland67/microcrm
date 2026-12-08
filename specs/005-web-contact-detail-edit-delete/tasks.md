@@ -312,21 +312,24 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Done when:** the ACs pass; both hooks set `refetchOnWindowFocus` and `refetchOnReconnect` to `refetchUnlessNotFound`; `shouldRetryQuery`, `createQueryClient()` and the page rendering rules are unchanged; no new dependency. Each of these mutants fails at least one test: applying the predicate to only one hook, to only one of the two options, or a predicate that returns `false` for any error. The suite, lint, typecheck, and build are green.
 
 ## FINAL (reviewer)
+FINAL review: APPROVE (2026-12-08; 571 web tests, 649 backend tests, lint, typecheck, build green). Only the owner's NFR-008 manual check is outstanding.
 - Full `TEST_CMD`, `LINT_CMD`, `TYPECHECK_CMD`, and `BUILD_CMD` pass.
 - Inspection (NFR-001, NFR-002, NFR-003, NFR-005, NFR-006):
   - no `fetch(` outside `api/client.ts`; no `console.` in `web/src` outside tests;
   - no test-id or class queries; no `vi.mock` of modules or hooks;
   - every `role="alert"` outside tests is rendered by `components/ErrorAlert.tsx` (one shared style);
-  - spec 004 test edits are exactly the plan's items 1 to 7 (diff `web/src/features/contacts/*.test.tsx` against `main`).
-- **NFR-008 manual check** against the real API (`DEV_API_CMD` + `DEV_WEB_CMD`), recorded in `review.md`:
-  1. Create a contact; you land on its page and the created notice shows.
-  2. Add a to-do with a due date and one without. Type a partial due date (for example only the month) and submit: the YYYY-MM-DD message shows and nothing is sent.
-  3. Complete and reopen a to-do; done to-dos look different.
-  4. Edit the contact: clear a field (it shows `Not set` after saving); try another contact's email (409 message under Email).
-  5. Delete a contact that has to-dos; then `GET /api/todos` (or the to-do by id) shows those to-dos with `contactId: null`.
-  6. With a screen reader: the created, updated, deleted and to-do-added notices are announced; the dialog announces its name, focus starts on Cancel, Tab stays inside, Escape closes it, focus returns to Delete contact; the page behind can't be clicked or reached.
-  7. Error alerts look alike (for example stop the API and load the list, a contact, and try a save).
-  8. Optional: with the API stopped, a failed contact load shows its error after about 1 s (one retry), and an unknown id shows "Contact not found" at once (no retry).
+  - spec 004 test edits are exactly the plan's items 1 to 7 (diff `web/src/features/contacts/*.test.tsx` against `main`). (as built: items 1 to 7 plus three owner-approved extras, listed in `specs/004-web-contacts-list-create/spec.md`, Implementation notes)
+- **NFR-008 manual check** against the real API (`DEV_API_CMD` + `DEV_WEB_CMD`), recorded in `review.md` (the owner runs it; not a CI gate). Merged on 2026-12-08 with the steps the task reviews added (T-10, T-14, T-15, T-19, T-20); identical to the FINAL review's checklist:
+  - [ ] 1. **Create:** create a contact. You land on its page, and `Contact "…" created.` shows above the page content.
+  - [ ] 2. **Add to-dos:** add one to-do with a due date and one without. Type a partial due date (only the month, for example) and submit: `Must be a valid date in YYYY-MM-DD format.` shows under Due date, no browser bubble appears, and nothing is sent (Network tab). After a successful add, Title is empty and focused.
+  - [ ] 3. **Complete and reopen:** complete and reopen a to-do. Done to-dos look different (struck through or muted). **Keyboard:** Tab to a checkbox and press Space; after the response, focus is back on that checkbox and the next Space toggles it again. **Gone:** delete a to-do through the API (`DELETE /api/todos/{id}`), then press Space on it: `This to-do no longer exists.` is announced and takes focus, Tab doesn't stop on the alert, and the item disappears.
+  - [ ] 4. **Edit:** clear a field and save; it shows `Not set`. Save another contact's email; `A contact with this email already exists.` shows under Email. **Email (T-15):** type `  ada@example.com  ` with spaces around it, save, and confirm the stored email has no spaces (detail page and `GET /api/contacts/{id}`). Type `ada@` and save: the app's `Must be a valid email address.` shows under Email, no browser validation bubble appears, and nothing is sent. Repeat both on the create page.
+  - [ ] 5. **Cancel while saving (AC-051):** throttle the network (DevTools, Slow 3G) and save. Cancel looks muted (grey, no underline, not-allowed cursor), and clicking it or pressing Enter on it doesn't leave the page.
+  - [ ] 6. **Delete:** delete a contact that has to-dos. Then `GET /api/todos` (or each to-do by id) shows those to-dos with `contactId: null`.
+  - [ ] 7. **Dialog in a real browser (NFR-007):** the screen reader announces the dialog's name and description, and focus starts on Cancel. Tab and Shift+Tab wrap inside the dialog. Mouse clicks on the page behind it do nothing. Escape closes it, and focus returns to `Delete contact`. With throttling, while `Deleting…` shows, Escape does nothing and Tab stays in the dialog. With the API stopped, Delete shows `The contact couldn't be deleted. Try again.` inside the dialog, the alert is announced, the buttons re-enable, and Tab moves within the dialog. Also note whether the overlay covers everything and whether the background scrolls (not required).
+  - [ ] 8. **Screen reader announcements:** the created, updated, **deleted** (confirm it is announced, not only shown) and to-do-added notices are announced. Add two to-dos with the same title one after the other: the second notice is announced again. Error alerts are announced when they appear (an add failure, a toggle failure, a save failure).
+  - [ ] 9. **Alerts look alike (NFR-006):** stop the API and load the list, a contact, and a contact's to-dos, then try a save, an add, a toggle and a delete. Every error alert has the same colour and spacing.
+  - [ ] 10. *(Optional)* With the API stopped, a failed contact load shows its error after about 1 s (one retry). An unknown id shows `Contact not found` at once (no retry).
 
 ## Traceability
 | AC / NFR | Task(s) | Test file(s) (find tests by their `[AC-nnn]` title tag) |

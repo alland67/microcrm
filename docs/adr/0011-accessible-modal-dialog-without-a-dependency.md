@@ -29,3 +29,11 @@ We will use a hand-rolled `ModalDialog` (`web/src/components/ModalDialog.tsx`) a
 - Harder: we maintain focus-trap logic. If a later spec needs nested dialogs, complex focus content, or many dialogs, revisit this ADR (a library such as React Aria becomes worth its cost).
 - jsdom doesn't enforce `inert`, so tests assert the attribute, not its effect. The manual check covers the effect.
 - If jsdom later implements `showModal()` and `inert`, the native `<dialog>` option can be reconsidered.
+
+## As built (spec 005, 2026-12-08)
+The status stays Accepted. The implementation (`web/src/components/ModalDialog.tsx`, used by `DeleteContactDialog`) matches option 3, with these details found while building:
+- **Open and restore run in a `useLayoutEffect`.** The cleanup removes `inert` from the other `document.body` children (restoring each one's previous value) and refocuses the opener *before* React commits the next page. With a passive effect, the "deleted" notice inserted by the navigation that unmounts the dialog landed in the Notifications region while `#root` was still `inert`, that is, inside an inert live region (T-20).
+- **The dialog container is focusable (`tabIndex={-1}`).** While the delete is pending both buttons are disabled and focus drops to `body`; when Tab then finds no enabled control, the listener keeps focus on the container instead of leaving the dialog.
+- **Tab from outside the dialog is pulled in.** If focus is outside the dialog when Tab or Shift+Tab is pressed (for example after it fell to `body`), the listener moves it to the first or last enabled control.
+- **Known limit:** the focusable selector (`button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])`, minus `:disabled`) does not exclude hidden elements. That is fine for the delete dialog; check it before spec 006 reuses `ModalDialog` with richer content.
+- Real-browser behavior (mouse, screen reader, scrolling behind the overlay) is the owner's NFR-008 step 7, still pending.
