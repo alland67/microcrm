@@ -780,3 +780,47 @@ The fix is the same one I validated in scratch in the first review, so I didn't 
 |---|---|---|---|---|---|
 | 1 | Should-fix | test-writer | web/src/features/contacts/EditContactPage.save.test.tsx:533 | The contact-gone alert is its own render branch (`ContactForm.tsx:159`), separate from the `form` alert. The client-blocked resubmit test only uses a 500, so dropping `!serverHidden` from the gone branch passes every test. After a 404, if the owner clears First name and submits, the gone alert would stay next to the new client error, which goes against AC-046. The code is correct now (probe 2). | Make that test an `it.each` over 500 (`SAVE_FAILED`) and 404 (`GONE_MESSAGE`). Or add a 404 case asserting that, after `user.clear(First name)` + Save, `queryByText(GONE_MESSAGE)` is null and only 1 PUT was recorded. |
 | 2 | Nit | test-writer (optional) | web/src/features/contacts/EditContactPage.save.test.tsx:304 | `expectValuesKept` compares against the loaded contact, and the AC-042..AC-045 tests save without typing anything. A form that reset to `initialValues` would still pass. "Keep the owner's input" is only really shown by the AC-042 edit-one-field test and the spec 004 create tests. | Change one field (e.g. Company) before Save in the AC-044/AC-045 tests and assert the typed value afterwards. |
+
+## T-19: 2026-12-08: APPROVE
+
+**Checks:** `npm --prefix web test`: 544 passed (544) · `npm --prefix web run lint` pass (no warnings) · `npm --prefix web run typecheck` pass · `npm --prefix web run build` pass · `prettier --check` (read-only) on the 5 touched web files is clean. Running `ContactDetailPage.delete.test.tsx` with `--reporter=verbose` gave 0 MSW "without a matching request handler" lines. The backend wasn't touched. No `.only`/`.skip`/`.todo`. The `tasks.md` diff is only the `[~]` status change. The untracked `.vscode/` folder must stay out of the commit.
+
+**ADR-0011 conformance** (`web/src/components/ModalDialog.tsx`): the props match plan.md:270-277 exactly. The dialog is portalled to `document.body` with `role="dialog"`, `aria-modal="true"`, and `aria-labelledby`/`aria-describedby` from `useId`. On open, every other `body` child is made `inert`, each one's previous attribute value is saved and restored exactly, and children added while it's open are left alone. One `document` `keydown` listener handles both keys. Escape is gated on `dismissible` through a latest-props ref. Tab and Shift+Tab wrap with `preventDefault()`, and focus is pulled in from outside. The focusable query filters out `:disabled`. The listener is removed on unmount. Initial focus is set through `initialFocusRef`, and the opener is restored in cleanup. If the opener has been detached, `focus()` does nothing and focus stays where it is. `DeleteContactDialog` renders `Cancel` then `Delete`, and `Delete` has no handler yet, as the task says.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-055 | `opens a named, described dialog with Cancel and Delete, focuses Cancel and sends no DELETE` | yes (name, description, `aria-modal`, both buttons, focus, 0 DELETE) |
+| AC-056 | `closes with Cancel, sends no DELETE and returns focus to Delete contact`, `closes with Escape, …` | yes on the main path. When the page leaves and re-enters the loaded state, focus is not returned (Should-fix 1) |
+| NFR-007 (component) | `wraps Tab from Delete back to Cancel`, `wraps Shift+Tab from Cancel to Delete`, `marks the page behind the dialog inert while open and restores it on close` | yes for what plan.md:361 lists. The pull-in and `:disabled` paths aren't exercised until T-20 (see Notes) |
+
+**Mutation checks** (scratch copy, `node_modules` symlinked, the delete test file):
+| Mutation | Result |
+|---|---|
+| no portal / overlay not excluded from the inert pass | killed (1) |
+| no initial focus on Cancel | killed (3) |
+| no `opener?.focus()` in cleanup | killed (2) |
+| no `preventDefault()` on the Tab wrap | killed (2) |
+| always `removeAttribute('inert')` on close (previous value not restored) | **survived** (Nit 2) |
+| drop the `\|\| outside` pull-in clauses | survived (T-20, see Notes) |
+| drop the `:disabled` filter | survived (T-20, see Notes) |
+
+**Probes** (scratch, not committed):
+1. **StrictMode** (`main.tsx` uses it, but the tests don't): with `<StrictMode><App/></StrictMode>`, Cancel gets focus and the background is inert. After Escape, focus returns to `Delete contact` and 0 `[inert]` elements remain. The double effect run captures the opener again correctly, because the first cleanup refocuses it.
+2. **Pre-existing `inert="x"` on a body sibling, plus a sibling added while the dialog is open:** after close, the first is back to `x` and the second never gets `inert`. Correct, but untested (Nit 2).
+3. **Navigation while open** (clicking the `Contacts` link, which works because jsdom doesn't enforce inert): the dialog unmounts and 0 `[inert]` remain. The detached opener's `focus()` is a no-op.
+4. **Tab and Shift+Tab with focus on body while open:** focus goes to Cancel and Delete respectively. Correct, but not yet tested.
+5. **The dialog is open, and a background contact refetch fails (500):** the error screen with `Try again` replaces the page, so the dialog unmounts and `inert` is cleared. After **Try again** succeeds, **the dialog appears again by itself**, and its remembered opener is the now-detached `Try again` button. Closing it leaves focus on `body`, not on `Delete contact` (Should-fix 1).
+6. **Focus theft by T-13/T-14 effects:** both refocus only when `document.activeElement === body`. While the dialog is open, focus is on a dialog button, so they don't fire. In T-20, focus drops to `body` when Delete disables both buttons, and a to-do toggle settling at that moment would call `focus()` on a checkbox inside `#root`. A real browser refuses focus inside an `inert` subtree, so that's fine there. jsdom would allow it, so a T-20 test that combines the two would be misleading.
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Should-fix | test-writer, then implementer | web/src/features/contacts/ContactDetailPage.tsx:15,19,31 | `deleting` survives while the page shows a load state (loading, or the error with Try again). The early return unmounts the dialog, and once the contact is loaded again the dialog reopens without the owner activating `Delete contact`. Its opener is then the removed `Try again` button, so Cancel or Escape leaves focus on `body`, which goes against AC-056's "return focus to the Delete contact button" (probe 5). The trigger is realistic: `refetchOnWindowFocus` while the dialog is open, then a 500. | Test: open the dialog, `queryClient.invalidateQueries()` with the contact GET answering 500 once, click `Try again`, then assert that `queryByRole('dialog')` is null (and `Delete contact` still opens it, with focus returning to it on Cancel). Code: close the dialog when the page leaves the loaded state, e.g. `if (loadState) { if (deleting) setDeleting(false); return loadState }`, or an effect keyed on the load state. Check that this still holds once T-20's pending DELETE exists: the plan navigates on 204/404 either way. |
+| 2 | Nit | test-writer (optional) | web/src/features/contacts/ContactDetailPage.delete.test.tsx:85 | ADR-0011 says each sibling's *previous* `inert` value is restored. No test has a body sibling that was already inert, so a blanket `removeAttribute` survives. The code is correct (probe 2). | Append a `div` with `inert` to `document.body` before opening, then assert it still has `inert` after Cancel (remove it in `onTestFinished`). This could live in a small `ModalDialog.test.tsx` if spec 006 reuses the component. |
+
+**Notes:**
+- For T-20: once `Delete` disables both buttons, focus falls to `body`. The `|| outside` pull-in, the `:disabled` filter, and the `dismissible` gate are what keep Tab/Escape correct then (plan.md:408), and all three are currently untested (their mutants survive). The T-20 tests should press Tab/Shift+Tab and Escape while the DELETE is held and assert where focus lands (on an enabled dialog control, or no change) and that the dialog stays open.
+- For T-20: the Notifications region (`AppLayout.tsx:17`) is inside `#root`, which is `inert` while the dialog is open. The dialog's cleanup (a passive effect) removes `inert` after the commit that navigates and renders the deleted notice. Screen readers may ignore live-region changes inside an inert subtree, so the NFR-008 manual check should specifically confirm that the `deleted` notice is announced.
+- Background scroll is not locked and the overlay has no `z-index`. Neither is required by the plan; the owner can check them visually in NFR-008.
+- The `FOCUSABLE` selector doesn't exclude `tabindex="-1"` on native controls or hidden elements. This doesn't matter for two buttons (plus T-20's alert), but it's worth knowing if spec 006 reuses the dialog with richer content.

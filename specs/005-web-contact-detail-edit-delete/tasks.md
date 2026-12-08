@@ -278,7 +278,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `C/contactFormErrors.ts`, `C/ContactForm.tsx` (`contactGone` alert), `C/EditContactPage.tsx`
   - **Done when:** the ACs pass; existing `contactFormErrors.test.ts` and create-page tests are green unchanged. The suite, lint, typecheck, and build are green.
 
-- [ ] T-19: Delete dialog: open, focus, modality, cancel, Escape
+- [x] T-19: Delete dialog: open, focus, modality, cancel, Escape — done 2026-12-08: ModalDialog (portal, aria-modal, inert siblings restored exactly, document key listener, focus to Cancel and back), DeleteContactDialog, Delete contact opens it; 8 tests; review APPROVE, should-fix applied (dialog closed when the page leaves the loaded state) + inert-restore guard
   - **ACs:** AC-055, AC-056; NFR-007 (component part)
   - **Depends on:** T-05
   - **Tests (test-writer):** `C/ContactDetailPage.delete.test.tsx` (new):

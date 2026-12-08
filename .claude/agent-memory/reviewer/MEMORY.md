@@ -11,3 +11,4 @@
 - [setQueryData refetch race](project_setquerydata_refetch_race.md) — same-page cache writes lose to in-flight refetch; not when navigation unmounts all observers (abort)
 - [Notice clear on start](feedback_notice_clear_on_start.md) — probe a repeat failure: alerts not cleared on start don't refocus/re-announce (T-14)
 - [MSW unhandled is noise](project_msw_unhandled_noise.md) — onUnhandledRequest 'error' doesn't fail tests; grep verbose output after new navigation/fetches
+- [Local UI state across load states](feedback_page_local_ui_state_across_load_states.md) — dialog-open useState above a load-state early return reappears after Try again
