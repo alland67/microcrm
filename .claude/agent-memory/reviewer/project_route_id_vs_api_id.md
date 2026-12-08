@@ -12,3 +12,5 @@ Seen in 005 T-10 (2026-12-07): `ContactTodosSection contactId={contact.data.id}`
 **Why:** a mismatch like this breaks AC-026-style "new item appears", and default tests (lowercase fixture ids) never catch it.
 
 **How to apply:** whenever a prop or hook argument feeds `invalidateQueries`/`setQueryData`, trace it back to the same string that the `useQuery` key used. Suggest a test with an uppercased GUID route. Related: [[render-rule-predicates]], [[tanstack-pending-reset]].
+
+Fixture GUIDs from `aContact()`/`aTodo()` are digits only, so upper and lower case are the same string. A route-id test needs a custom id that contains letters (as in the T-11 add test, `0190a1b2-…-abcdef012345`). In T-13 (2026-12-08), keying `setQueryData` by `updated.contactId` survived every test for this reason.

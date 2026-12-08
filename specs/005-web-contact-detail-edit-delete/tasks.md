@@ -198,7 +198,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `T/todoFormErrors.ts`, `T/AddTodoForm.tsx`
   - **Done when:** the ACs pass; alerts use `ErrorAlert`. The suite, lint, typecheck, and build are green.
 
-- [ ] T-13: Complete and reopen a to-do
+- [x] T-13: Complete and reopen a to-do — done 2026-12-08: useSetTodoDone per item (setQueryData from the 200, in-flight refetch restarted), checkbox disabled while pending, focus returns to it only if focus fell to the page; 9 tests; review APPROVE, should-fixes applied (stale-refetch race, uppercase-GUID guard) + owner decisions (focus return, only when lost; 404 focus to the alert in T-14); orchestrator mutation check: all 3 mutants killed
   - **ACs:** AC-032, AC-033, AC-034
   - **Depends on:** T-08
   - **Tests (test-writer):** `T/ContactTodosSection.toggle.test.tsx` (new):
@@ -215,9 +215,10 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Tests (test-writer):** `T/ContactTodosSection.toggle.test.tsx` (extended):
     - Complete answers 404: an `alert` `This to-do no longer exists.` shows, a second to-dos GET is sent, and (the second GET omitting it) `Call back` is no longer listed while the alert remains [AC-035].
     - The same for reopen [AC-035].
+    - Complete answers 404 after the checkbox was ticked from the keyboard (focus it, press Space): once the alert `This to-do no longer exists.` shows, it has focus (`toHaveFocus()`), and it keeps focus after the second to-dos GET removes `Call back`. The alert isn't a Tab stop: it has `tabindex="-1"` [AC-035].
     - Complete answers 500, and separately a network error: an `alert` `Couldn't update "Call back". Try again.` shows; the checkbox is unchecked and enabled [AC-036].
     - After that failure, ticking it again with a 200 removes the alert and checks the box [AC-036].
-  - **Likely source files:** `T/ContactTodosSection.tsx`, `T/TodoItem.tsx`, `T/useTodos.ts`
+  - **Likely source files:** `T/ContactTodosSection.tsx`, `T/TodoItem.tsx`, `T/useTodos.ts`, `components/ErrorAlert.tsx` (optional `tabIndex`/`ref`, plan amendment 2026-12-08)
   - **Done when:** the ACs pass; the alert is section-level and uses `ErrorAlert`. The suite, lint, typecheck, and build are green.
 
 - [ ] T-15: Contact form carry-overs on the create page: email input, Cancel disabled while saving

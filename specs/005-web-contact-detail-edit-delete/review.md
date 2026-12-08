@@ -503,3 +503,57 @@
 | move `setServerErrors(null)` below the client-rule early `return` | killed (`clears the generic alert when a resubmit is blocked…`) |
 
 No new findings. The untracked `.vscode/` folder is still not part of this task and must stay out of the T-12 commit.
+
+## T-13: 2026-12-08: APPROVE
+
+**Checks:** `npm --prefix web test`: 469 passed (469), plus 6 more full runs on a scratch copy with `--maxWorkers=24`, 4 of them with 10 CPU-burner processes running: all 469/469 · `npm --prefix web run lint` pass · `npm --prefix web run typecheck` pass · `prettier --check web/src/features/todos` pass. No `.only`/`.skip`/`.todo` in `web/src/features/todos`. The orchestrator reports backend 649/649. Backend untouched. The untracked `.vscode/` folder is not part of this task and must stay out of the T-13 commit.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-032 | `sends one complete POST for an open to-do and shows it checked on a 200`, `updates the item from the response without a second to-dos GET` | yes. Uppercase-GUID routes aren't covered (Should-fix 2) |
+| AC-033 | `sends one reopen POST for a done to-do and shows it unchecked on a 200` | yes |
+| AC-034 | `disables only the toggled to-do and keeps its previous state while the request is held` (disabled, still unchecked, the other item enabled; checked and enabled after release) | yes |
+
+**Mutation checks** (scratch copy of `web/`, `node_modules` symlinked, repo untouched):
+| Mutation | Result |
+|---|---|
+| drop `disabled={setDone.isPending}` | killed (AC-034) |
+| optimistic `checked={isPending ? !isDone : isDone}` | killed (AC-034) |
+| always `mutate(true)` | killed (AC-033) |
+| an extra `invalidateQueries` in `onSuccess` | killed (all 4) |
+| item not replaced in the cache | killed (all 4) |
+| `setQueryData` keyed by `updated.contactId ?? contactId` (response id, not route id) | **survives** (Should-fix 2) |
+
+**Probes** (scratch-only tests, deleted):
+- **Toggle during an in-flight to-dos refetch:** fails. I held a to-dos GET (`invalidateQueries`), clicked `Call back`, and let the complete POST answer 200. The box went checked. Then I released the held GET, which carries the old `isDone: false`, and the box went back to **unchecked**, even though the server says done. It stays wrong until the next refetch. See Should-fix 1.
+- **Double-click while pending:** `user.dblClick` sends exactly one POST. The checkbox is disabled before the second click lands.
+- **Uppercase GUID route** (`/contacts/<UPPER>`, API returns lowercase ids): the toggle updates correctly. The hook uses the route id (`ContactTodosSection` → `TodoItem` → `useSetTodoDone(contactId, …)`), which is the same string as `useContactTodos`'s key.
+- **Request shape:** an empty body with `Content-Type: application/json`. The API's `CompleteTodo`/`ReopenTodo` bind only the route `Guid`, services, and the cancellation token, so an empty body is fine.
+
+**Other checks:**
+- **Per-item mutation:** each `TodoItem` calls its own `useSetTodoDone`, so only the toggled box is disabled. The test proves the other box stays enabled.
+- **No retry:** `createQueryClient()` (`lib/queryClient.ts`, used by `main.tsx`) sets only `queries.retry`. Mutations keep TanStack's default (`retry: 0`), so a complete/reopen is never repeated, in the app or in the test providers.
+- **`onSuccess` returns nothing** (block body), so the mutation settles as soon as the 200 is processed. The T-11 awaited-invalidation problem doesn't apply.
+- **Missing cache entry:** the updater returns `undefined` (`page && …`), and `setQueryData` ignores that, so no empty page is created. An item that's missing from the page leaves the items unchanged (a new array, no other effect).
+- **Unmount while pending:** the hook-level `onSuccess` still writes to the cache. That's harmless.
+- **Test file:** the fixed 100 ms wait (toggle test line 108) only runs before a **negative** count. A correct implementation can't fail because of it, and an extra-invalidate mutant is caught well inside it (the GET starts within microtasks). Not a flake source.
+
+**Flake triage** (the 1-of-469 failure the implementer saw once, "around line 327"): it didn't reproduce in 7 full runs here, including oversubscribed workers under CPU load. I read every line 327 candidate:
+- `api/client.test.ts:327` (`bodyText` of a DELETE): fully deterministic.
+- `ContactsPage.search.test.tsx:325-329`: a default-timeout `findByText` after typing, then a synchronous assertion on state set in a discrete event. Robust.
+- `NewContactPage.validation.test.tsx:327`: `waitFor` on focus. Robust.
+- `ContactTodosSection.add.test.tsx:327` (held-reload T-11 test): `getByRole('status', { name: 'Notifications' })` is synchronous against a region rendered from the first paint. The focus and cleared values come from an earlier commit than the notice (the notice's `navigate` is a transition), so they're settled before `findByText` resolves. Robust.
+- `NewContactPage.test.tsx:327` (`expect(getLocation().pathname)` right after `findConfirmation`): the most timing-dependent line I found. `getLocation()` is written by the `Probe`'s **passive** `useEffect`. The navigation comes from a fetch callback, not a discrete event, so React flushes that effect in a scheduler task after the DOM commit that `findByText` sees. The test relies on RTL's trailing `setTimeout(0)` drain in `waitFor` landing after React's `setImmediate` flush. That normally holds, but it's an ordering assumption, not a guarantee. The same `findBy…` then `getLocation()` pattern appears in many tests.
+
+Nothing is clearly fragile enough to rate as a finding. If it happens again, see Follow-ups.
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Should-fix | planner (plan note), then test-writer, then implementer | web/src/features/todos/useTodos.ts:54-62 | A to-dos refetch that's already in flight when the 200 arrives overwrites the `setQueryData` result with the older server state, so the box flips back (confirmed by probe). AC-032 says the box shows checked after a 200. Realistic triggers: returning to the tab (`refetchOnWindowFocus`, stale time 0) and then ticking straight away, or ticking right after adding a to-do (T-11 invalidation). It only happens when the GET's response lands after the POST's, so it's rare, and it self-heals on the next refetch. The plan's cache rule ("no refetch") didn't consider this case, so I'm not rating it Blocking. | Planner: add a cache-rule note. Test-writer: hold a to-dos GET via `queryClient.invalidateQueries`, toggle with an immediate 200, release the GET with stale data, and assert the box stays checked [AC-032]. Implementer: in `onSuccess`, after `setQueryData`, if `queryClient.isFetching({ queryKey })` is non-zero, `void queryClient.invalidateQueries({ queryKey })`. Its default `cancelRefetch` cancels the stale fetch silently (keeping the new data) and refetches. The existing "no second GET" test still holds when nothing is in flight. |
+| 2 | Should-fix | test-writer | web/src/features/todos/ContactTodosSection.toggle.test.tsx:26 | All fixture GUIDs are digits only, so upper and lower case are identical. Keying `setQueryData` by the response's `contactId` instead of the route id passes every test (mutant survives). T-11 already has an uppercase-route test for add. Toggle needs one too, because using `updated.contactId` is a natural refactor. | Add `updates the item when the route holds an uppercase GUID [AC-032]`, modelled on the add test (`0190a1b2-…-abcdef012345`). Serve the contact and to-dos at the uppercase path, have the POST return the lowercase `contactId`, and assert the box becomes checked. |
+| 3 | Nit | none (recorded) | web/src/features/todos/useTodos.ts:42-52 | Deviations from plan.md:212-213. The signature is `useSetTodoDone(contactId, todoId)` with a `boolean` variable, where the plan has `useSetTodoDone(contactId)` with `{ todoId, done }`. The body is `undefined` (no body) where the plan has `null`. Both are acceptable: the hook is per item either way, tests don't call it directly, and "no body" is the plan's own fallback. I'm recording them here, per plan.md:127, so T-14 and FINAL treat them as agreed. | None required. |
+
+**Notes:**
+- AC-034 requires `disabled`. Under the HTML focus-fixup rule, a real browser moves focus to `body` when the focused checkbox becomes disabled, so a keyboard user who toggles with Space has to Tab back to the list. jsdom can't show this. See Open questions.

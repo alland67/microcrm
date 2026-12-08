@@ -3,6 +3,7 @@
 **Status:** Planned (approved 2026-12-07)
 **Amended 2026-12-07:** owner decision before FINAL (T-09 review, Should-fix 2). A query whose last error is a 404 isn't refetched on window focus or network reconnect. See "Amendment 2026-12-07: a 404 is final for background refetches" and task T-21. No spec change, no new dependency.
 **Amended 2026-12-07 (T-10 review, Should-fix 3):** the owner decided the `Add a to-do` form sits **above** the To-dos section body, directly under the `To-dos` heading, so it can be reached without tabbing through up to 100 checkboxes. See "To-dos section" under Rendering rules. No spec change: AC-020 doesn't fix the position.
+**Amended 2026-12-08 (T-13 review, Should-fix 1 and a Nit):** (1) after a complete/reopen 200 updates the to-dos cache, a to-dos fetch already in flight for that key is invalidated, so its older response can't overwrite the new state. See "Query keys and cache rules". (2) Recorded as agreed: `useSetTodoDone(contactId, todoId)` is created per item and its variable is a `boolean` (`done`), and the complete/reopen POSTs send no body. See "To-dos hooks". (3) Owner decision: when an item's complete/reopen request settles, on success or failure, focus returns to that item's checkbox. The checkbox is disabled while the request is pending (AC-034), and disabling a focused control drops focus to the page body. On a 404 (AC-035), focus moves instead to the section's `This to-do no longer exists.` alert, which can take focus. Both moves happen only when focus was lost (still on the page body); the owner confirmed both answers on 2026-12-08. See "Complete / reopen". No spec change: this supports AC-034, AC-035 and keyboard use (NFR-007, NFR-008). No new dependency.
 **Spec:** ./spec.md (Approved 2026-12-07; amended the same day with AC-061)
 **ADRs:** ADR-0011 (accessible modal dialog without a dependency), Accepted with this plan (2026-12-07). Builds on ADR-0002 (stack), ADR-0004 (ProblemDetails pipeline), ADR-0006 (message style), ADR-0007 (date-only `dueDate`), ADR-0008 (Unlink on delete), ADR-0010 (React Router, declarative mode).
 
@@ -35,8 +36,8 @@ The list key gains a `'list'` segment so lists can be dropped without touching a
 | Update succeeds (page, one synchronous callback) | `setQueryData(contactKeys.detail(id), updated)`, `removeQueries(contactKeys.lists())`, then `navigate(replace)` | AC-047 shows the saved values at once; AC-048 list refetches. The edit page's own detail query is never removed while mounted, so no stray GET |
 | Delete succeeds or 404s (page, one synchronous callback) | `navigate('/contacts', replace)`, **then** `removeQueries(contactKeys.all)` and `removeQueries(todoKeys.all)` | AC-058/AC-059. Navigating first means the detail page unmounts without re-rendering against a removed query (no GET of the deleted contact) |
 | To-do added | `invalidateQueries(todoKeys.byContact(contactId))` | AC-026: the new to-do appears; the list stays shown while refetching |
-| Complete/reopen 200 | `setQueryData(todoKeys.byContact(contactId), page => item replaced by the response)` | AC-032/AC-033: no optimistic change, no refetch; order is unaffected (it doesn't depend on `isDone`) |
-| Complete/reopen 404 | `invalidateQueries(todoKeys.byContact(contactId))` | AC-035: the deleted to-do disappears |
+| Complete/reopen 200 | `setQueryData(todoKeys.byContact(contactId), page => item replaced by the response)`. **Then** (amended 2026-12-08), if a to-dos fetch for that same key is in flight: `if (queryClient.isFetching({ queryKey })) void queryClient.invalidateQueries({ queryKey })`. This uses the default `cancelRefetch` (the in-flight fetch is cancelled and a new one started) and isn't awaited. `queryKey` is `todoKeys.byContact(contactId)` with the route id | AC-032/AC-033: no optimistic change. No refetch in the normal case. Order is unaffected (it doesn't depend on `isDone`). The guard stops a stale in-flight response, for example a focus refetch or the to-do-added invalidation started before the POST answered, from overwriting the updated item. If nothing is in flight, nothing is sent |
+| Complete/reopen 404 | `invalidateQueries(todoKeys.byContact(contactId))` | AC-035: the deleted to-do disappears. Focus goes to the section alert (see "Complete / reopen", amended 2026-12-08) |
 
 ### Rendering rules
 **Detail page** (first match wins):
@@ -73,6 +74,8 @@ The section-level complete/reopen alert (AC-035, AC-036) shows whenever set, bet
 - On 201: reset values and errors, focus Title, show the notice, invalidate the contact's to-dos (AC-026).
 
 **Complete / reopen.** Each `TodoItem` owns its own mutation (`useSetTodoDone`), so pending state is per item (AC-034). The checkbox is controlled by `todo.isDone` from the cache and `disabled` while that item's mutation is pending; it changes only when the cache is updated from the 200 response (AC-032, AC-033, no optimistic change). Failures are reported to the section through callbacks and shown in one section-level `ErrorAlert`, which is cleared when any item starts a new complete/reopen. The alert lives in the section, not the item, because a 404 makes the item disappear (AC-035).
+**Focus after settling (amended 2026-12-08, owner decision).** When an item's complete/reopen request settles (a 200, or an unexpected failure), focus returns to that item's checkbox once it's enabled again. This is done in an effect after the render that re-enables it, because focus can't go to a disabled control. The reason: the checkbox is disabled while pending (AC-034), and disabling the focused control drops focus to `body`, so a keyboard user would lose their place. The checkbox is focused only when focus was lost (still on `body`), so a user who has already moved on with Tab or the mouse is never pulled back (owner confirmed 2026-12-08).
+**On a 404 (AC-035, owner decision 2026-12-08).** The item is about to disappear, so it does **not** refocus its checkbox. Focus goes to the section's `This to-do no longer exists.` alert instead. The alert can take focus (`tabIndex={-1}`: focusable by script, not a Tab stop) and is focused in an effect after the render that shows it. The same "only if focus is still on `body`" condition applies. Focus stays on the alert while the refetch removes the item, because the alert is section-level and isn't unmounted by the list change. To support this, `ErrorAlert` gains two optional props, `tabIndex?: number` and `ref?: Ref<HTMLDivElement>` (React 19 ref-as-prop). Every other alert is unchanged and still not focusable. The AC-036 failure alert isn't focused; focus returns to the checkbox as described above.
 
 **Delete dialog** (ADR-0011). `DeleteContactDialog` renders `ModalDialog`:
 - Portalled to `document.body`, `role="dialog"`, `aria-modal="true"`, `aria-labelledby` its heading `Delete "{display name}"?`, `aria-describedby` the warning text.
@@ -209,12 +212,14 @@ export function useContactTodos(contactId: string, options: { enabled: boolean }
 // GET /api/contacts/{id}/todos?page=1&pageSize=100, TanStack's signal passed
 export function useCreateTodo(contactId: string): UseMutationResult<Todo, Error, CreateTodoRequest>
 // onSuccess: invalidateQueries(todoKeys.byContact(contactId))
-export function useSetTodoDone(contactId: string): UseMutationResult<Todo, Error, { todoId: string; done: boolean }>
-// done ? POST /api/todos/{todoId}/complete : /reopen (body none; apiPost sends `null`, which the API ignores)
-// onSuccess: setQueryData(todoKeys.byContact(contactId), replace the item with the response)
+export function useSetTodoDone(contactId: string, todoId: string): UseMutationResult<Todo, Error, boolean>
+// one per TodoItem (amended 2026-12-08, as built in T-13); the variable is `done`
+// done ? POST /api/todos/{todoId}/complete : /reopen, sent with no body
+// onSuccess: setQueryData(todoKeys.byContact(contactId), replace the item with the response);
+//   then, only if isFetching({ queryKey }) for that key, void invalidateQueries({ queryKey }) (not awaited; see cache rules)
 // onError: a 404 (isNotFound) → invalidateQueries(todoKeys.byContact(contactId))
 ```
-Note on the complete/reopen body: `apiPost(path, null)` sends `null` with `Content-Type: application/json`. The planner checked that the API's complete/reopen handlers take no body. If the implementer finds the API rejects a `null` JSON body, stop and raise it (no API change in scope); the fallback is a client option to send no body.
+Note on the complete/reopen body (amended 2026-12-08, recorded as agreed): the POSTs send **no body**. `apiPost(path, undefined)` leaves `init.body` undefined, because `JSON.stringify(undefined)` is `undefined`. `Content-Type: application/json` is still sent by the shared POST path, and the API's complete/reopen handlers, which take no body, ignore it. This replaces the earlier note about sending `null`.
 
 ### Form rules and mapping
 ```ts
@@ -260,7 +265,7 @@ export const INVALID_DATE = 'Must be a valid date in YYYY-MM-DD format.'
 ### Components (props)
 ```ts
 // components/ErrorAlert.tsx
-type ErrorAlertProps = { children: ReactNode }   // <div role="alert" className={styles.alert}>
+type ErrorAlertProps = { children: ReactNode; tabIndex?: number; ref?: Ref<HTMLDivElement> }   // <div role="alert" className={styles.alert}>; tabIndex/ref added 2026-12-08 for the AC-035 focus move only
 
 // components/ModalDialog.tsx (ADR-0011)
 type ModalDialogProps = {

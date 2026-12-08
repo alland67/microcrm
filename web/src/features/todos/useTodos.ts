@@ -38,3 +38,31 @@ export function useCreateTodo(
     },
   })
 }
+
+export function useSetTodoDone(
+  contactId: string,
+  todoId: string,
+): UseMutationResult<Todo, Error, boolean> {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (done: boolean) =>
+      apiPost<Todo>(
+        `/api/todos/${encodeURIComponent(todoId)}/${done ? 'complete' : 'reopen'}`,
+        undefined,
+      ),
+    // Update from the response (no optimistic change, no refetch). Keyed by the route id.
+    onSuccess: (updated) => {
+      queryClient.setQueryData<PagedResponse<Todo>>(
+        todoKeys.byContact(contactId),
+        (page) =>
+          page && {
+            ...page,
+            items: page.items.map((todo) => (todo.id === updated.id ? updated : todo)),
+          },
+      )
+      // A refetch started before the tick may answer with the old list; restart it.
+      const queryKey = todoKeys.byContact(contactId)
+      if (queryClient.isFetching({ queryKey })) void queryClient.invalidateQueries({ queryKey })
+    },
+  })
+}

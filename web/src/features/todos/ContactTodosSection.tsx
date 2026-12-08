@@ -14,12 +14,12 @@ export function ContactTodosSection({ todos, contactId }: ContactTodosSectionPro
     <section>
       <h2>To-dos</h2>
       <AddTodoForm contactId={contactId} />
-      <TodosBody todos={todos} />
+      <TodosBody todos={todos} contactId={contactId} />
     </section>
   )
 }
 
-function TodosBody({ todos }: TodosBodyProps) {
+function TodosBody({ todos, contactId }: ContactTodosSectionProps) {
   const page = todos.data
   if (todos.isFetching && (!page || todos.isError)) return <p role="status">Loading to-dos…</p>
   if (todos.isError) {
@@ -39,7 +39,7 @@ function TodosBody({ todos }: TodosBodyProps) {
       <p className={styles.count}>{todoCountText(page.items.length, page.totalCount)}</p>
       <ul aria-label="To-dos" className={styles.list}>
         {page.items.map((todo) => (
-          <TodoItem key={todo.id} todo={todo} />
+          <TodoItem key={todo.id} todo={todo} contactId={contactId} />
         ))}
       </ul>
     </>

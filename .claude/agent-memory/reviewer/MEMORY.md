@@ -8,3 +8,4 @@
 - [Awaited invalidation](project_awaited_invalidation.md) — onSuccess returning invalidateQueries promise keeps isPending and delays success UI until refetch
 - [Server-error form parity](feedback_server_error_form_parity.md) — new forms skip ContactForm's hasFailedSubmit-on-server-error; probe 3 cases
 - [Scratch cd guard](feedback_scratch_cd_guard.md) — use cd "$S" || exit and absolute paths; unguarded rm -rf src wiped backend once
+- [setQueryData refetch race](project_setquerydata_refetch_race.md) — response-into-cache writes get overwritten by an in-flight refetch; probe with held GET
