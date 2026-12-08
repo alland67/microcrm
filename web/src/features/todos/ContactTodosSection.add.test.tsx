@@ -6,7 +6,7 @@ import { App } from '../../App'
 import { deferred } from '../../test/deferred'
 import { serveContact } from '../../test/msw/contactHandlers'
 import { aContact, aTodo, todosPage } from '../../test/msw/fixtures'
-import { problemJson } from '../../test/msw/problems'
+import { problemJson, validationProblem } from '../../test/msw/problems'
 import { recordRequests } from '../../test/msw/requests'
 import { server } from '../../test/msw/server'
 import { renderWithProviders } from '../../test/renderWithProviders'
@@ -361,5 +361,255 @@ describe('ContactTodosSection: add form success', () => {
     const list = await screen.findByRole('list', { name: 'To-dos' })
     expect(within(list).getByText('Call back')).toBeInTheDocument()
     expect(todos.counter.gets).toBe(2)
+  })
+})
+
+const GENERIC = "The to-do couldn't be added. Try again."
+
+/** Types a client-valid title (and optional due date) and clicks Add to-do. */
+async function fillAndSubmit(
+  user: Awaited<ReturnType<typeof renderEmptyDetail>>['user'],
+  due?: string,
+) {
+  await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Call back')
+  if (due) await user.type(screen.getByLabelText('Due date'), due)
+  await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+}
+
+describe('ContactTodosSection: add form server errors', () => {
+  it('shows 400 title and dueDate messages verbatim under their fields, keeps values, focuses Title [AC-027, AC-030]', async () => {
+    const { user } = await renderEmptyDetail()
+    const dueMessage = 'Must be a valid date in YYYY-MM-DD format.'
+    server.use(
+      http.post('/api/todos', () =>
+        validationProblem({ title: [TOO_LONG], dueDate: [dueMessage] }),
+      ),
+    )
+
+    await fillAndSubmit(user, '2026-03-01')
+
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    const due = screen.getByLabelText('Due date')
+    expect(await screen.findByText(TOO_LONG)).toBeInTheDocument()
+    expect(screen.getByText(dueMessage)).toBeInTheDocument()
+    expect(title).toHaveAccessibleDescription(TOO_LONG)
+    expect(title).toHaveAttribute('aria-invalid', 'true')
+    expect(due).toHaveAccessibleDescription(dueMessage)
+    expect(due).toHaveAttribute('aria-invalid', 'true')
+    expect(title).toHaveValue('Call back')
+    expect(due).toHaveValue('2026-03-01')
+    expect(title).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Add to-do' })).toBeEnabled()
+  })
+
+  it('shows a 400 notes message in an alert [AC-027, AC-030]', async () => {
+    const { user } = await renderEmptyDetail()
+    server.use(http.post('/api/todos', () => validationProblem({ notes: ['Something odd.'] })))
+
+    await fillAndSubmit(user)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Something odd.')
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Call back')
+    expect(screen.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
+  it('shows the contact-gone alert with a Go to contacts link and never the API message [AC-028]', async () => {
+    const { user } = await renderEmptyDetail()
+    const apiMessage = 'Must refer to an existing contact.'
+    server.use(http.post('/api/todos', () => validationProblem({ contactId: [apiMessage] })))
+
+    await fillAndSubmit(user)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('This contact no longer exists.')
+    expect(within(alert).getByRole('link', { name: 'Go to contacts' })).toHaveAttribute(
+      'href',
+      '/contacts',
+    )
+    expect(screen.queryByText(apiMessage)).not.toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(apiMessage)
+    expect(screen.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
+  it.each([
+    ['a 500 problem', () => problemJson(500)],
+    ['a network error', () => HttpResponse.error()],
+    ['a 400 without errors', () => problemJson(400)],
+  ])(
+    'shows the generic alert, keeps the values and re-enables the button for %s [AC-029]',
+    async (_label, respond) => {
+      const { user } = await renderEmptyDetail()
+      server.use(http.post('/api/todos', respond))
+
+      await fillAndSubmit(user, '2026-03-01')
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent(GENERIC)
+      expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Call back')
+      expect(screen.getByLabelText('Due date')).toHaveValue('2026-03-01')
+      expect(screen.getByRole('button', { name: 'Add to-do' })).toBeEnabled()
+      expect(screen.queryByRole('button', { name: 'Adding…' })).not.toBeInTheDocument()
+    },
+  )
+
+  it('removes the server Title error when Title is edited, without a submit [AC-030]', async () => {
+    const { user } = await renderEmptyDetail()
+    const requests = recordRequests()
+    server.use(http.post('/api/todos', () => validationProblem({ title: [TOO_LONG] })))
+    await fillAndSubmit(user)
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    await screen.findByText(TOO_LONG)
+
+    await user.type(title, 'x')
+
+    await waitFor(() => expect(screen.queryByText(TOO_LONG)).not.toBeInTheDocument())
+    expect(title).not.toHaveAttribute('aria-invalid', 'true')
+    expect(title).toHaveAccessibleDescription('')
+    expect(posts(requests)).toHaveLength(1)
+  })
+
+  it('moves focus to Due date for a 400 on dueDate only, with aria-invalid and a description [AC-030]', async () => {
+    const { user } = await renderEmptyDetail()
+    const dueMessage = 'Must be a valid date in YYYY-MM-DD format.'
+    server.use(http.post('/api/todos', () => validationProblem({ dueDate: [dueMessage] })))
+
+    await fillAndSubmit(user, '2026-03-01')
+
+    const due = screen.getByLabelText('Due date')
+    expect(await screen.findByText(dueMessage)).toBeInTheDocument()
+    expect(due).toHaveAttribute('aria-invalid', 'true')
+    expect(due).toHaveAccessibleDescription(dueMessage)
+    expect(due).toHaveFocus()
+    expect(screen.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+})
+
+describe('ContactTodosSection: add form resubmitting', () => {
+  it('clears the previous server errors while the second attempt is held, then shows only the new error [AC-031]', async () => {
+    const { user } = await renderEmptyDetail()
+    const dueMessage = 'Must be a valid date in YYYY-MM-DD format.'
+    const gate = deferred()
+    let attempt = 0
+    server.use(
+      http.post('/api/todos', async () => {
+        attempt += 1
+        if (attempt === 1) return validationProblem({ title: [TOO_LONG] })
+        await gate.promise
+        return validationProblem({ dueDate: [dueMessage] })
+      }),
+    )
+    await fillAndSubmit(user)
+    await screen.findByText(TOO_LONG)
+
+    await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+
+    await screen.findByRole('button', { name: 'Adding…' })
+    expect(screen.queryByText(TOO_LONG)).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    gate.resolve()
+    expect(await screen.findByText(dueMessage)).toBeInTheDocument()
+    expect(screen.queryByText(TOO_LONG)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Due date')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
+  it('removes the generic alert and shows the notice when a retry succeeds after a 500 [AC-031]', async () => {
+    const { contact, user } = await renderEmptyDetail()
+    let attempt = 0
+    server.use(
+      http.post('/api/todos', () => {
+        attempt += 1
+        if (attempt === 1) return problemJson(500)
+        return HttpResponse.json(aTodo({ title: 'Call back', contactId: contact.id }), {
+          status: 201,
+        })
+      }),
+    )
+    await fillAndSubmit(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent(GENERIC)
+
+    await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+
+    const region = screen.getByRole('status', { name: 'Notifications' })
+    expect(await within(region).findByText('To-do "Call back" added.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument()
+  })
+})
+
+describe('ContactTodosSection: add form re-checks after a failed add', () => {
+  it.each([
+    ['a 400 on title', () => validationProblem({ title: [TOO_LONG] }), TOO_LONG],
+    ['a 500', () => problemJson(500), null],
+  ])(
+    'shows Required. as Title description with aria-invalid when Title is cleared after %s, without a submit [AC-030]',
+    async (_label, respond, serverText) => {
+      const { user } = await renderEmptyDetail()
+      const requests = recordRequests()
+      server.use(http.post('/api/todos', respond))
+      await fillAndSubmit(user)
+      if (serverText) await screen.findByText(serverText)
+      else await screen.findByRole('alert')
+      const title = screen.getByRole('textbox', { name: 'Title' })
+
+      await user.clear(title)
+
+      expect(await screen.findByText(REQUIRED)).toBeInTheDocument()
+      expect(title).toHaveAccessibleDescription(REQUIRED)
+      expect(title).toHaveAttribute('aria-invalid', 'true')
+      expect(posts(requests)).toHaveLength(1)
+    },
+  )
+
+  it('keeps the Due date server error when only Title is edited [AC-030]', async () => {
+    const { user } = await renderEmptyDetail()
+    const dueMessage = 'Must be a valid date in YYYY-MM-DD format.'
+    server.use(
+      http.post('/api/todos', () =>
+        validationProblem({ title: [TOO_LONG], dueDate: [dueMessage] }),
+      ),
+    )
+    await fillAndSubmit(user, '2026-03-01')
+    await screen.findByText(TOO_LONG)
+
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), 'x')
+
+    await waitFor(() => expect(screen.queryByText(TOO_LONG)).not.toBeInTheDocument())
+    expect(screen.getByText(dueMessage)).toBeInTheDocument()
+    expect(screen.getByLabelText('Due date')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Due date')).toHaveAccessibleDescription(dueMessage)
+  })
+
+  it('clears the generic alert when a resubmit is blocked by a client rule, and sends no POST [AC-031]', async () => {
+    const { user } = await renderEmptyDetail()
+    const requests = recordRequests()
+    server.use(http.post('/api/todos', () => problemJson(500)))
+    await fillAndSubmit(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent(GENERIC)
+    await user.clear(screen.getByRole('textbox', { name: 'Title' }))
+
+    await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+
+    expect(await screen.findByText(REQUIRED)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument()
+    expect(posts(requests)).toHaveLength(1)
   })
 })

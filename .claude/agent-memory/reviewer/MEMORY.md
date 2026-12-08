@@ -6,3 +6,5 @@
 - [Route id vs API id](project_route_id_vs_api_id.md) — cache keys use route :id; contact.data.id misses on uppercase/N-format GUID URLs
 - [Plan case lists leave mutants](feedback_plan_mutation_lists.md) — mutate every validator bound/anchor; plan-listed cases missed day 00, ^ anchor
 - [Awaited invalidation](project_awaited_invalidation.md) — onSuccess returning invalidateQueries promise keeps isPending and delays success UI until refetch
+- [Server-error form parity](feedback_server_error_form_parity.md) — new forms skip ContactForm's hasFailedSubmit-on-server-error; probe 3 cases
+- [Scratch cd guard](feedback_scratch_cd_guard.md) — use cd "$S" || exit and absolute paths; unguarded rm -rf src wiped backend once

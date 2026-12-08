@@ -443,3 +443,63 @@
 - Security: no `dangerouslySetInnerHTML`. The notice text is rendered as a React text node, so a title containing markup is inert. Nothing is logged, and no new dependency was added.
 - No behavior beyond AC-024 to AC-026. `onError` is correctly left for T-12.
 - Only spec 005 test files changed, so there's no spec-004 whitelist concern.
+
+## T-12: 2026-12-07: CHANGES_REQUESTED
+
+**Checks:** `npm --prefix web test`: 461 passed (461) · lint (oxlint): pass · typecheck (`tsc -b`): pass · `prettier --check src/features/todos`: pass. The backend wasn't touched and its suite wasn't re-run. The working tree also has an untracked `.vscode/settings.json`, which isn't part of this task and shouldn't go into the T-12 commit.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-027 | unit: `puts title and dueDate messages under their fields verbatim`, `joins two messages…with a single space`, `puts a notes message…`, `puts an unknown key…`, `keeps other messages when a contactId key is also present`; component: `shows 400 title and dueDate messages verbatim under their fields, keeps values, focuses Title`, `shows a 400 notes message in an alert` | yes. The join separator mutant is killed |
+| AC-028 | unit: `flags contactGone for a contactId key and shows its message nowhere`; component: `shows the contact-gone alert with a Go to contacts link and never the API message` (href `/contacts`, `document.body` text, no `aria-invalid`) | yes. The link-target mutant is killed |
+| AC-029 | unit `it.each` (500, network, 400 without errors, plain `Error`, non-error); component `it.each` (500, `HttpResponse.error()`, `problemJson(400)`): alert text, values kept, button enabled | yes |
+| AC-030 (server) | `…focuses Title`, `moves focus to Due date for a 400 on dueDate only…` (aria-invalid, accessible description, focus), `removes the server Title error when Title is edited, without a submit` | partly. Live revalidation after a server failure is missing (Blocking 1). Per-field clearing is untested (Should-fix 2) |
+| AC-031 | `clears the previous server errors while the second attempt is held, then shows only the new error` (no field error, no `aria-invalid`, no alert while `Adding…`); `removes the generic alert and shows the notice when a retry succeeds after a 500` | yes for client-valid resubmits. A client-blocked resubmit is untested (Should-fix 3) |
+
+**Mutation checks** (scratch copy of `web/` with `node_modules` symlinked; the repo wasn't touched):
+| Mutation | Result |
+|---|---|
+| drop `setServerErrors(null)` at submit | killed (AC-031) |
+| editing a field never clears its server error | killed (AC-030) |
+| drop focus in `onError` / always focus Title | killed |
+| `Go to contacts` → `/` | killed |
+| `messages.join(' ')` → `join('')` | killed |
+| client error takes precedence over server error (`errors[field] ?? serverErrors…`) | survives, but it's **equivalent**: a server field error only arrives after a client-valid submit (`errors` is `{}`), and editing that field removes the server error before revalidation sets a client one. Precedence can't be observed |
+| editing Title clears **every** server field error (`fields: {}`) | **survives** (Should-fix 2) |
+| move `setServerErrors(null)` below the client-validation `return` (a client-blocked resubmit keeps the old server alert/errors) | **survives** (Should-fix 3) |
+
+**Probes** (scratch-only tests, deleted): after a 400 on `title`, clearing Title shows no `Required.`. After a 500, clearing Title shows no `Required.` either. Both fail today. See Blocking 1.
+
+**Per-call `onError`:** acceptable. TanStack v5 skips per-call callbacks when the observer has unmounted (there's no form state left to update, and the hook-level `onSuccess` invalidation still runs) or when a newer `mutate` supersedes. That can't happen here: the disabled button blocks it, and React flushes discrete events, as T-11 noted. Every server-error state is set in one callback, so a superseded or unmounted call never leaves half-applied state. `handleSubmit` clears `serverErrors` before calling `mutate`, so T-11's success path doesn't need to clear them. The retry-after-500 test confirms no alert remains next to the notice.
+
+**Contact-gone:** the form stays usable, which is fine because no AC says to disable it. The alert is cleared by the next submit (any outcome) and isn't cleared by edits, which is right because no field owns it. No field gets `aria-invalid`, and the link is `/contacts`. Focus doesn't move for alert-only outcomes (contact gone, generic, notes). That matches `ContactForm` and the plan (focus only for field errors), and the `role="alert"` announces it.
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Blocking | test-writer, then implementer | web/src/features/todos/AddTodoForm.tsx:83-88 | The plan's add-form rules (plan.md:71, cited for AC-030) say "after the first failed submit **(client or server)**, fields revalidate as they change". `onError` never sets `hasFailedSubmit`, so after a server failure on a client-valid first submit, edits aren't revalidated. Example: a 400 on `title`, then the owner clears Title. The server message goes away and no `Required.` appears until the next submit. A 500 followed by clearing Title behaves the same way. I confirmed both with scratch probes. This departs from the approved plan, and from `ContactForm` (spec 004), which sets `hasFailedSubmit(true)` whenever server errors arrive (`ContactForm.tsx`, the `seenServerErrors` block). Nothing tests it. | Test-writer: add `after a 400 on title, clearing Title shows Required. without a submit [AC-030]`, and the same after a 500 (assert `aria-invalid` and the description too). Implementer: call `setHasFailedSubmit(true)` in `onError`, for every server failure, as `ContactForm` does. T-11's `onSuccess` already resets it. |
+| 2 | Should-fix | test-writer | web/src/features/todos/ContactTodosSection.add.test.tsx:462 | The edit-clears test only has a Title error, so an implementation that clears **all** server field errors on any edit passes. The plan says "editing a field hides **its** server error". | Respond with `{ title: [TOO_LONG], dueDate: [dueMessage] }`, edit Title, and assert the Due date message, `aria-invalid` and description are still there. |
+| 3 | Should-fix | test-writer | web/src/features/todos/ContactTodosSection.add.test.tsx:497 | AC-031 / plan.md:71 ("a new submit hides all previous server errors") is only tested with client-valid resubmits. Moving the clear below the client-validation `return` passes every test. An old `The to-do couldn't be added.` or contact-gone alert would then stay next to a fresh `Required.`. | After a 500 (or a contactId 400), clear Title, submit, and assert `Required.` shows, no `alert` remains, and no second POST is sent. |
+
+**Notes:**
+- The mapping matches the plan (plan.md:85, 245-249) and follows spec 004's `toContactFormErrors` style. `contactGone` is omitted, not `false`. Unknown and `notes` keys go to `form` verbatim, and a `contactId` message is dropped even when other keys are present. Non-`validation` `ApiError`s (including a 409, which the create endpoint doesn't return) and non-`ApiError` values get the generic message. A 400 with an empty `errors` dictionary is classified `unexpected` by `client.ts` (`isFieldErrors` requires at least one entry), so it can't fall through to an empty, silent result.
+- Both alerts use `ErrorAlert`. Server messages render as React text nodes, nothing is logged, and no dependency was added. Nothing beyond the in-scope ACs.
+- T-11 Nit 2 has been addressed with a "defensive" comment on the `isPending` guard.
+
+### T-12 re-review (fix cycle 1): 2026-12-08: APPROVE
+
+**Checks:** frontend suite 465/465 (22 files, run on a scratch copy) · `npm --prefix web run lint` pass · typecheck (`tsc -p tsconfig.app.json --noEmit`, scratch) pass · `prettier --check src/features/todos` pass. The orchestrator reports backend 649/649 and the build green. Backend untouched. No `.skip`/`.only`/`.todo` in `web/src/features/todos`.
+
+**Finding 1 (Blocking): resolved.** `onError` in `AddTodoForm.tsx` now calls `setHasFailedSubmit(true)` for every server failure, before it sets the mapped errors. That matches plan.md:71 and `ContactForm`. The new `it.each` `shows Required. as Title description with aria-invalid when Title is cleared after %s, without a submit [AC-030]` (a 400 on title, and a 500) checks the text, the accessible description, `aria-invalid`, and that only one POST was sent.
+
+**Findings 2 and 3 (Should-fix): resolved.** `keeps the Due date server error when only Title is edited [AC-030]` and `clears the generic alert when a resubmit is blocked by a client rule, and sends no POST [AC-031]` cover them. The production code already behaved correctly here, so these tests guard against regressions.
+
+**Mutation checks** (fresh scratch copy of `web/`, `node_modules` symlinked, repo untouched):
+| Mutation | Result |
+|---|---|
+| drop `setHasFailedSubmit(true)` from `onError` | killed (both `it.each` cases) |
+| editing a field clears **every** server field error (`fields: {}`) | killed (`keeps the Due date server error…`) |
+| move `setServerErrors(null)` below the client-rule early `return` | killed (`clears the generic alert when a resubmit is blocked…`) |
+
+No new findings. The untracked `.vscode/` folder is still not part of this task and must stay out of the T-12 commit.

@@ -182,7 +182,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `T/useTodos.ts` (`useCreateTodo`), `T/AddTodoForm.tsx`, `T/todoFormRules.ts`, `T/todoText.ts` (`todoAddedNotice`), `lib/useNoticeHere.ts`
   - **Done when:** the ACs pass. The suite, lint, typecheck, and build are green.
 
-- [ ] T-12: Add a to-do: server errors, contact gone, unexpected failure, resubmitting
+- [x] T-12: Add a to-do: server errors, contact gone, unexpected failure, resubmitting — done 2026-12-08: todoFormErrors (fields, form, contactGone, generic), AddTodoForm server errors via ErrorAlert, re-check after any failure; 21 tests; review APPROVE after 1 fix cycle (no re-check after server failure; 2 guard tests added). Note: the first re-review run deleted src/ by accident; restored from git, local dev DB lost
   - **ACs:** AC-027, AC-028, AC-029, AC-031, AC-030 (server-side errors)
   - **Depends on:** T-11
   - **Tests (test-writer):**

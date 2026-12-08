@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Link } from 'react-router'
+import { ErrorAlert } from '../../components/ErrorAlert'
 import fieldErrorStyles from '../../components/FieldError.module.css'
 import { useNoticeHere } from '../../lib/useNoticeHere'
 import {
@@ -11,6 +13,7 @@ import {
   type TodoFormField,
   type TodoFormValues,
 } from './todoFormRules'
+import { CONTACT_GONE_MESSAGE, toTodoFormErrors, type TodoFormServerErrors } from './todoFormErrors'
 import { todoAddedNotice } from './todoText'
 import { useCreateTodo } from './useTodos'
 import styles from './AddTodoForm.module.css'
@@ -26,6 +29,8 @@ export function AddTodoForm({ contactId }: { contactId: string }) {
   const [errors, setErrors] = useState<TodoFieldErrors>({})
   // Fields are only re-checked as they change once a submit has failed.
   const [hasFailedSubmit, setHasFailedSubmit] = useState(false)
+  // The last failed attempt's server errors; cleared when a new attempt starts.
+  const [serverErrors, setServerErrors] = useState<TodoFormServerErrors | null>(null)
   // A new object per blocked submit, so a repeat submit focuses again.
   const [focusRequest, setFocusRequest] = useState<{ field: TodoFormField } | null>(null)
   const fieldRefs = useRef<Partial<Record<TodoFormField, HTMLInputElement | null>>>({})
@@ -40,6 +45,12 @@ export function AddTodoForm({ contactId }: { contactId: string }) {
 
   function handleChange(field: TodoFormField, value: string) {
     setValues((current) => ({ ...current, [field]: value }))
+    // Editing a field drops the server's message for it.
+    setServerErrors((current) =>
+      current?.fields[field]
+        ? { ...current, fields: { ...current.fields, [field]: undefined } }
+        : current,
+    )
     if (hasFailedSubmit) {
       const dueDateBadInput = field === 'dueDate' && badInput()
       setErrors((current) => ({
@@ -51,6 +62,7 @@ export function AddTodoForm({ contactId }: { contactId: string }) {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    setServerErrors(null)
     const found = validateTodoForm(values, badInput())
     setErrors(found)
     const firstInvalid = TODO_FORM_FIELDS.find((field) => found[field])
@@ -68,6 +80,14 @@ export function AddTodoForm({ contactId }: { contactId: string }) {
         setFocusRequest({ field: 'title' })
         showNotice(todoAddedNotice(created.title))
       },
+      onError: (error) => {
+        const mapped = toTodoFormErrors(error)
+        // Like a blocked submit: from here on, fields are re-checked as they change.
+        setHasFailedSubmit(true)
+        setServerErrors(mapped)
+        const first = TODO_FORM_FIELDS.find((field) => mapped.fields[field])
+        if (first) setFocusRequest({ field: first })
+      },
     })
   }
 
@@ -76,7 +96,7 @@ export function AddTodoForm({ contactId }: { contactId: string }) {
       {TODO_FORM_FIELDS.map((field) => {
         const id = `todo-${field}`
         const errorId = `${id}-error`
-        const error = errors[field]
+        const error = serverErrors?.fields[field] ?? errors[field]
         return (
           <div key={field} className={styles.field}>
             <label htmlFor={id}>
@@ -107,6 +127,19 @@ export function AddTodoForm({ contactId }: { contactId: string }) {
           </div>
         )
       })}
+      {serverErrors?.contactGone && (
+        <ErrorAlert>
+          <p>{CONTACT_GONE_MESSAGE}</p>
+          <Link to="/contacts">Go to contacts</Link>
+        </ErrorAlert>
+      )}
+      {serverErrors && serverErrors.form.length > 0 && (
+        <ErrorAlert>
+          {serverErrors.form.map((message, index) => (
+            <p key={index}>{message}</p>
+          ))}
+        </ErrorAlert>
+      )}
       <div>
         <button type="submit" disabled={createTodo.isPending}>
           {createTodo.isPending ? 'Adding…' : 'Add to-do'}
