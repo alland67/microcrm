@@ -7,6 +7,7 @@ import type {
   PagedResponse,
   UpdateContactRequest,
 } from '../../api/types'
+import { refetchUnlessNotFound } from '../../lib/queryClient'
 import { todoKeys } from '../todos/useTodos'
 
 export const CONTACTS_PAGE_SIZE = 20
@@ -39,8 +40,10 @@ export function useContactsList(
 }
 
 export function useContact(id: string): UseQueryResult<Contact, Error> {
-  return useQuery({
+  return useQuery<Contact, Error>({
     queryKey: contactKeys.detail(id),
+    refetchOnWindowFocus: refetchUnlessNotFound,
+    refetchOnReconnect: refetchUnlessNotFound,
     queryFn: ({ signal }) => apiGet<Contact>(`/api/contacts/${encodeURIComponent(id)}`, { signal }),
   })
 }

@@ -13,3 +13,4 @@
 - [MSW unhandled is noise](project_msw_unhandled_noise.md) — onUnhandledRequest 'error' doesn't fail tests; grep verbose output after new navigation/fetches
 - [Local UI state across load states](feedback_page_local_ui_state_across_load_states.md) — dialog-open useState above a load-state early return reappears after Try again
 - [Inert vs live region](feedback_inert_live_region_timing.md) — passive-effect inert restore: dialog-triggered notice lands while #root inert; removeQueries order untestable
+- [Shared predicate wiring](project_shared_predicate_wiring.md) — mutate call sites too: inline broader predicate in hooks survived T-21 (unit table only)

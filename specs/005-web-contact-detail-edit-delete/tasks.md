@@ -300,7 +300,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `C/useContacts.ts` (`useDeleteContact`), `C/DeleteContactDialog.tsx`, `C/contactNotices.ts` (`deletedNotice`), `C/ContactDetailPage.tsx`
   - **Done when:** the ACs pass; navigation happens before the cache removals in one synchronous callback (plan table). The suite, lint, typecheck, and build are green.
 
-- [ ] T-21: Contact not found stays through focus and reconnect refetches (T-09 review, Should-fix 2; plan amendment 2026-12-07)
+- [x] T-21: Contact not found stays through focus and reconnect refetches (T-09 review, Should-fix 2; plan amendment 2026-12-07) — done 2026-12-08: refetchUnlessNotFound in lib/queryClient, used by useContact and useContactTodos for focus and reconnect; 15 tests; review APPROVE (all listed mutants killed; suite green in shuffled order), should-fix applied (a 500 still refetches on focus/reconnect)
   - **ACs:** AC-008, AC-018
   - **Depends on:** T-09 (T-05 for the contact-404 state). Doesn't touch T-20's delete cache rules (see the plan amendment).
   - **Tests (test-writer):** trigger focus with `focusManager.setFocused(true)` and reconnect with `onlineManager.setOnline(false)` then `setOnline(true)`, both from `@tanstack/react-query` inside `act`. Restore both with `onTestFinished` (`focusManager.setFocused(undefined)`, `onlineManager.setOnline(true)`). Run each page test as an `it.each` over `focus` and `reconnect`.

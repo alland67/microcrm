@@ -1,6 +1,7 @@
 import { act, screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { focusManager, onlineManager } from '@tanstack/react-query'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { App } from '../../App'
 import { deferred } from '../../test/deferred'
 import { serveContact } from '../../test/msw/contactHandlers'
@@ -167,6 +168,95 @@ describe('ContactDetailPage', () => {
     expect(screen.queryByRole('button', { name: 'Delete contact' })).not.toBeInTheDocument()
     expect(requests.some((r) => r.url.pathname.endsWith('/todos'))).toBe(false)
   })
+
+  it.each(['focus', 'reconnect'] as const)(
+    'keeps Contact not found, and sends no new GET, after a %s event [AC-008]',
+    async (event) => {
+      onTestFinished(() => {
+        focusManager.setFocused(undefined)
+        onlineManager.setOnline(true)
+      })
+      const id = aContact().id
+      const gate = deferred()
+      onTestFinished(() => gate.resolve())
+      let calls = 0
+      server.use(
+        http.get(`/api/contacts/${id}`, async () => {
+          calls += 1
+          if (calls === 1) return problemJson(404)
+          await gate.promise
+          return HttpResponse.json(aContact({ id }))
+        }),
+      )
+      const requests = recordRequests()
+
+      renderWithProviders(<App />, { route: `/contacts/${id}` })
+      await screen.findByRole('heading', { level: 1, name: 'Contact not found' })
+
+      await act(async () => {
+        if (event === 'focus') {
+          focusManager.setFocused(true)
+        } else {
+          onlineManager.setOnline(false)
+          onlineManager.setOnline(true)
+        }
+      })
+      await act(() => new Promise((r) => setTimeout(r, 0)))
+
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Contact not found' }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Go to contacts' })).toBeInTheDocument()
+      expect(within(screen.getByRole('main')).queryByRole('status')).not.toBeInTheDocument()
+      expect(screen.queryByText('Loading contact…')).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Delete contact' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      const gets = requests.filter(
+        (r) => r.method === 'GET' && r.url.pathname === `/api/contacts/${id}`,
+      )
+      expect(gets).toHaveLength(1)
+    },
+  )
+
+  it.each(['focus', 'reconnect'] as const)(
+    'still refetches after a %s event when the last error was a 500, and shows the contact [AC-008] [AC-009]',
+    async (event) => {
+      onTestFinished(() => {
+        focusManager.setFocused(undefined)
+        onlineManager.setOnline(true)
+      })
+      const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+      let calls = 0
+      server.use(
+        http.get(`/api/contacts/${contact.id}`, () => {
+          calls += 1
+          return calls === 1 ? problemJson(500) : HttpResponse.json(contact)
+        }),
+      )
+      const requests = recordRequests()
+
+      renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+      expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load this contact.")
+
+      await act(async () => {
+        if (event === 'focus') {
+          focusManager.setFocused(true)
+        } else {
+          onlineManager.setOnline(false)
+          onlineManager.setOnline(true)
+        }
+      })
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Ada Lovelace' }),
+      ).toBeInTheDocument()
+      const gets = requests.filter(
+        (r) => r.method === 'GET' && r.url.pathname === `/api/contacts/${contact.id}`,
+      )
+      expect(gets).toHaveLength(2)
+    },
+  )
 
   it('shows the same Contact not found state for an id that is not a GUID [AC-008]', async () => {
     server.use(http.get('/api/contacts/not-a-guid', () => problemJson(404)))

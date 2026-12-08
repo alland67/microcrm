@@ -8,7 +8,7 @@ import { problemJson } from '../test/msw/problems'
 import { recordRequests } from '../test/msw/requests'
 import { server } from '../test/msw/server'
 import { renderWithProviders } from '../test/renderWithProviders'
-import { createQueryClient, shouldRetryQuery } from './queryClient'
+import { createQueryClient, refetchUnlessNotFound, shouldRetryQuery } from './queryClient'
 
 function apiError(status: number | null) {
   return new ApiError({ kind: 'unexpected', status })
@@ -34,6 +34,23 @@ describe('shouldRetryQuery', () => {
   ])('retries %s once and then stops [AC-061]', (_name, make) => {
     expect(shouldRetryQuery(0, make())).toBe(true)
     expect(shouldRetryQuery(1, make())).toBe(false)
+  })
+})
+
+describe('refetchUnlessNotFound', () => {
+  it('is false for a query whose last error is a 404 ApiError [AC-008] [AC-018]', () => {
+    expect(refetchUnlessNotFound({ state: { error: apiError(404) } })).toBe(false)
+  })
+
+  it.each([
+    ['no error', () => null],
+    ['a 400 ApiError', () => apiError(400)],
+    ['a 409 ApiError', () => apiError(409)],
+    ['a 500 ApiError', () => apiError(500)],
+    ['a network-failure ApiError (status null)', () => apiError(null)],
+    ['a plain Error', () => new Error('boom')],
+  ])('is true for %s [AC-008] [AC-018]', (_name, make) => {
+    expect(refetchUnlessNotFound({ state: { error: make() } })).toBe(true)
   })
 })
 

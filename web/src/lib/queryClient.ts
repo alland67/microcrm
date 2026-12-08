@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
-import { ApiError } from '../api/client'
+import { ApiError, isNotFound } from '../api/client'
 
 export const MAX_QUERY_RETRIES = 1
 
@@ -14,6 +14,11 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
     return false
   }
   return failureCount < MAX_QUERY_RETRIES
+}
+
+/** A 404 is final: focus and reconnect refetches must not re-ask for something that is gone. */
+export function refetchUnlessNotFound(query: { state: { error: unknown } }): boolean {
+  return !isNotFound(query.state.error)
 }
 
 export function createQueryClient(): QueryClient {

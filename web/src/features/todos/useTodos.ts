@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
 import { apiGet, apiPost, isNotFound } from '../../api/client'
+import { refetchUnlessNotFound } from '../../lib/queryClient'
 import type { CreateTodoRequest, PagedResponse, Todo } from '../../api/types'
 
 export const CONTACT_TODOS_PAGE_SIZE = 100
@@ -14,9 +15,11 @@ export function useContactTodos(
   contactId: string,
   { enabled }: { enabled: boolean },
 ): UseQueryResult<PagedResponse<Todo>, Error> {
-  return useQuery({
+  return useQuery<PagedResponse<Todo>, Error>({
     enabled,
     queryKey: todoKeys.byContact(contactId),
+    refetchOnWindowFocus: refetchUnlessNotFound,
+    refetchOnReconnect: refetchUnlessNotFound,
     queryFn: ({ signal }) =>
       apiGet<PagedResponse<Todo>>(
         `/api/contacts/${encodeURIComponent(contactId)}/todos?page=1&pageSize=${CONTACT_TODOS_PAGE_SIZE}`,

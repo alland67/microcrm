@@ -1,5 +1,6 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
+import { focusManager, onlineManager } from '@tanstack/react-query'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { App } from '../../App'
 import { serveContact } from '../../test/msw/contactHandlers'
@@ -288,4 +289,78 @@ describe('ContactTodosSection', () => {
     expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
+
+  it.each(['focus', 'reconnect'] as const)(
+    'keeps Contact not found after a %s event while the to-dos query is a 404 [AC-018]',
+    async (event) => {
+      onTestFinished(() => {
+        focusManager.setFocused(undefined)
+        onlineManager.setOnline(true)
+      })
+      const contact = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+      const contactGate = deferred()
+      const todosGate = deferred()
+      onTestFinished(() => {
+        contactGate.resolve()
+        todosGate.resolve()
+      })
+      let contactCalls = 0
+      let todosCalls = 0
+      server.use(
+        http.get(`/api/contacts/${contact.id}`, async () => {
+          contactCalls += 1
+          if (contactCalls > 1) await contactGate.promise
+          return HttpResponse.json(contact)
+        }),
+        http.get(`/api/contacts/${contact.id}/todos`, async () => {
+          todosCalls += 1
+          if (todosCalls === 1) return problemJson(404)
+          await todosGate.promise
+          return HttpResponse.json(todosPage([aTodo({ title: 'Call back' })]))
+        }),
+      )
+      const requests = recordRequests()
+      const contactGets = () =>
+        requests.filter(
+          (r) => r.method === 'GET' && r.url.pathname === `/api/contacts/${contact.id}`,
+        )
+      const todosGets = () =>
+        requests.filter(
+          (r) => r.method === 'GET' && r.url.pathname === `/api/contacts/${contact.id}/todos`,
+        )
+
+      renderWithProviders(<App />, { route: `/contacts/${contact.id}` })
+      await screen.findByRole('heading', { level: 1, name: 'Contact not found' })
+
+      await act(async () => {
+        if (event === 'focus') {
+          focusManager.setFocused(true)
+        } else {
+          onlineManager.setOnline(false)
+          onlineManager.setOnline(true)
+        }
+      })
+      // A second contact GET proves the event reached the queries.
+      await waitFor(() => expect(contactGets()).toHaveLength(2))
+      await act(() => new Promise((r) => setTimeout(r, 0)))
+
+      const expectStillNotFound = () => {
+        expect(
+          screen.getByRole('heading', { level: 1, name: 'Contact not found' }),
+        ).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: 'Go to contacts' })).toBeInTheDocument()
+        expect(screen.queryByRole('heading', { name: 'Ada Lovelace' })).not.toBeInTheDocument()
+      }
+      expectStillNotFound()
+      expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Delete contact' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'To-dos' })).not.toBeInTheDocument()
+      expect(screen.queryByText('Loading to-dos…')).not.toBeInTheDocument()
+      expect(todosGets()).toHaveLength(1)
+
+      contactGate.resolve()
+      await act(() => new Promise((r) => setTimeout(r, 0)))
+      expectStillNotFound()
+    },
+  )
 })

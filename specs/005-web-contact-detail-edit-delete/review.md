@@ -882,3 +882,42 @@ Deviations from the plan's text, recorded for FINAL/documenter:
 1. M2/M13 are the reason for Nit 4. The code's order (`onDeleted()` first, then the removals, in one synchronous callback) matches plan.md:37 and the `tasks.md` "Done when".
 2. Edge case, not a finding: if the owner uses the browser's own Back/Forward while the DELETE is pending, the hook-level `onSuccess` still navigates with `replace` to `/contacts`, replacing whatever entry they moved to. The same happens if a background contact refetch fails during the pending DELETE: the dialog unmounts (T-19 fix), and on a 204 the owner is still taken to the list with the notice. Both outcomes are acceptable, since the contact is gone.
 3. NFR-008 manual check: specifically confirm that `Contact "…" deleted.` is announced (Finding 2), and that after a failed delete, Tab moves within the dialog and the alert is announced.
+
+## T-21: 2026-12-08: APPROVE
+
+**Checks:** In the scratch copy (`web/src` identical to the working tree, `diff -r` clean): the full web suite passed 569/569 on two plain runs and on three shuffled runs (`--sequence.shuffle`, seeds 1, 42, 9001). The three touched files had 55/55 passing and 0 MSW "without a matching request handler" lines. Lint (`oxlint`, in the repo): pass. Prettier `--check` on the 6 changed files: pass. Typecheck (`tsc -p tsconfig.app.json` and `tsconfig.node.json --noEmit`, in scratch): pass. I didn't run `npm run build` or `tsc -b` in the repo (the permission classifier denied them because they write `dist/`/build info). The orchestrator runs the official `TEST_CMD`/`LINT_CMD`/`TYPECHECK_CMD`/`BUILD_CMD`.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-008 | `ContactDetailPage.test.tsx` "keeps Contact not found, and sends no new GET, after a focus/reconnect event"; `queryClient.test.tsx` `refetchUnlessNotFound` table | yes |
+| AC-018 | `ContactTodosSection.test.tsx` "keeps Contact not found after a focus/reconnect event while the to-dos query is a 404"; the same unit table | yes |
+
+**Mutants from the tasks.md list** (scratch copy, the 3 touched files):
+| Mutant | Result |
+|---|---|
+| M1 no predicate on `useContact` (both options) | killed (AC-008 focus and reconnect) |
+| M2 no predicate on `useContactTodos` (both options) | killed (AC-018 focus and reconnect) |
+| M3 / M4 `useContact`: focus only / reconnect only | killed (the other event's test) |
+| M5 / M6 `useContactTodos`: focus only / reconnect only | killed (the other event's test) |
+| M7 `refetchUnlessNotFound` returns `error == null` (false for any error) | killed (5 unit rows) |
+| M8 returns false for any `instanceof Error` | killed (5 unit rows) |
+| M9 always `true` / M10 always `false` | killed (unit + 4 page tests / unit + AC-018 page tests) |
+| M11 both hooks inline `(q) => !q.state.error` instead of the shared predicate | **survived** in the full suite, 569/569 (Finding 1) |
+
+**Probes** (scratch, not committed):
+1. **Edit page, Contact not found (AC-038), then focus/reconnect:** it stays on Contact not found with 1 GET. Without the predicate on `useContact`, the probe fails. So the edit page has the same protection, as plan.md:436 says.
+2. **Loaded edit form, typed value, refetch answers 404 (T-16 / AC-049), then focus/reconnect:** the form and the typed `Augusta` stay, with no alert. With the predicate, no further GET is sent (2 GETs in total); without it, a 3rd GET goes out and 404s again, with no visible difference because the query has data and v5 keeps `status: 'error'` while fetching. I think this is acceptable: the contact is gone for good (GUIDs aren't reused), a save would get the AC-044 404 path, and the only effect is one fewer pointless request.
+3. **Detail page, loaded, then refetch 404 → Contact not found, then focus/reconnect:** it stays on Contact not found and no new GET is sent. Without the predicate, a GET is sent and doesn't flicker (the query has data). This matches the amendment.
+4. **Detail page, first load 500 (no data), then focus/reconnect:** a 2nd GET goes out (TanStack's default is kept for non-404 errors, as the plan says). No repo test asserts this (Finding 1).
+5. **Global manager state:** every new page test registers `onTestFinished` → `focusManager.setFocused(undefined)` and `onlineManager.setOnline(true)` before it triggers anything. Shuffled runs and repeated runs are green, and no stray requests are logged. With Vitest's default per-file isolation (forks), the singletons can't leak across files anyway.
+6. **Explicit generics:** removing `<Contact, Error>` / `<PagedResponse<Todo>, Error>` makes `tsc` fail with `UseQueryResult<Contact, unknown>` not assignable to `UseQueryResult<Contact, Error>`. The predicate's `error: unknown` parameter makes TS infer `TError = unknown`. The explicit `Error` restores TanStack's own default (`DefaultError`), which the hooks' declared return types already promised. It doesn't hide anything: `TQueryKey` falls back to `QueryKey`, and `queryKey`/`queryFn` are still type-checked.
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Should-fix | test-writer | web/src/features/contacts/ContactDetailPage.test.tsx (T-21 block) | The "false for any error" mutant is only killed through the shared function's unit table. If a hook stops using `refetchUnlessNotFound` and inlines a broader predicate (M11, `(q) => !q.state.error` in `useContact`/`useContactTodos`), the whole suite passes. The amendment's "a query that failed with anything other than a 404 keeps TanStack's default behavior" (plan.md:425) isn't checked at the page level. | Add one page test, `it.each` over focus/reconnect: the contact GET answers 500 first, then the contact. After the alert shows, fire the event and assert that a 2nd GET is recorded and the contact heading appears (as in probe 4). An equivalent to-dos-500 case in `ContactTodosSection.test.tsx` is optional. |
+
+**Notes:**
+1. Scope stayed within the amendment: `shouldRetryQuery`, `MAX_QUERY_RETRIES`, `createQueryClient()`, the page rendering rules, and T-20's delete cache rules are unchanged. There's no new dependency and no `vi.mock`.
+2. This closes T-09 Should-fix 2 for focus and reconnect. Explicit `refetch`/`invalidateQueries` of a 404 query still resets it to `pending`, which plan.md:437 accepts.
