@@ -1,4 +1,4 @@
-import type { CreateContactRequest } from '../../api/types'
+import type { Contact, CreateContactRequest } from '../../api/types'
 import { INVALID_EMAIL, REQUIRED, maxLengthMessage } from '../../lib/validationMessages'
 
 export type ContactFormField = 'firstName' | 'lastName' | 'email' | 'phone' | 'company' | 'notes'
@@ -68,5 +68,17 @@ export function toCreateContactRequest(values: ContactFormValues): CreateContact
     phone: optional('phone'),
     company: optional('company'),
     notes: optional('notes'),
+  }
+}
+
+/** Form values for an existing contact: null fields become empty strings; nothing is trimmed. */
+export function toContactFormValues(contact: Contact): ContactFormValues {
+  return {
+    firstName: contact.firstName,
+    lastName: contact.lastName ?? '',
+    email: contact.email ?? '',
+    phone: contact.phone ?? '',
+    company: contact.company ?? '',
+    notes: contact.notes ?? '',
   }
 }

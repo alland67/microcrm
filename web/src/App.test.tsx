@@ -102,4 +102,15 @@ describe('App shell and routes', () => {
     expect(region).toBeEmptyDOMElement()
     expect(screen.getByRole('main')).not.toContainElement(region)
   })
+
+  it('has an empty Notifications region outside main from the first render on /contacts/{id}/edit [AC-004]', () => {
+    const contact = aContact()
+    serveContact(contact)
+
+    renderWithProviders(<App />, { route: `/contacts/${contact.id}/edit` })
+
+    const region = screen.getByRole('status', { name: 'Notifications' })
+    expect(region).toBeEmptyDOMElement()
+    expect(screen.getByRole('main')).not.toContainElement(region)
+  })
 })

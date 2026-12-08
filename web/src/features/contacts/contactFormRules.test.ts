@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { aContact } from '../../test/msw/fixtures'
 import {
   CONTACT_FIELD_MAX,
   CONTACT_FORM_FIELDS,
   isValidEmail,
+  toContactFormValues,
   toCreateContactRequest,
   validateContactField,
   validateContactForm,
@@ -269,5 +271,47 @@ describe('toCreateContactRequest', () => {
 
     expect(request.firstName).toHaveLength(100)
     expect(request.notes).toHaveLength(4000)
+  })
+})
+
+describe('toContactFormValues', () => {
+  it('maps every null field to an empty string [AC-037]', () => {
+    const contact = aContact({
+      firstName: 'Ada',
+      lastName: null,
+      email: null,
+      phone: null,
+      company: null,
+      notes: null,
+    })
+
+    expect(toContactFormValues(contact)).toEqual({
+      firstName: 'Ada',
+      lastName: '',
+      email: '',
+      phone: '',
+      company: '',
+      notes: '',
+    })
+  })
+
+  it('keeps string values unchanged, without trimming, and drops the non-form fields [AC-037]', () => {
+    const contact = aContact({
+      firstName: ' Ada ',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+      phone: '+44 20 7946 0000',
+      company: 'Analytical Engines Ltd',
+      notes: 'Line one\nLine two',
+    })
+
+    expect(toContactFormValues(contact)).toEqual({
+      firstName: ' Ada ',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+      phone: '+44 20 7946 0000',
+      company: 'Analytical Engines Ltd',
+      notes: 'Line one\nLine two',
+    })
   })
 })

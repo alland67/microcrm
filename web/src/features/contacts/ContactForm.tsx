@@ -22,6 +22,8 @@ type ContactFormProps = {
   onSubmit: (values: ContactFormValues) => void
   /** Cancel link target. */
   cancelTo: string
+  /** Read once, on mount; later changes are ignored so a refetch never resets the form. */
+  initialValues?: ContactFormValues
 }
 
 const LABELS: Record<ContactFormField, string> = {
@@ -42,8 +44,14 @@ const EMPTY_VALUES: ContactFormValues = {
   notes: '',
 }
 
-export function ContactForm({ isSaving, serverErrors, onSubmit, cancelTo }: ContactFormProps) {
-  const [values, setValues] = useState<ContactFormValues>(EMPTY_VALUES)
+export function ContactForm({
+  isSaving,
+  serverErrors,
+  onSubmit,
+  cancelTo,
+  initialValues = EMPTY_VALUES,
+}: ContactFormProps) {
+  const [values, setValues] = useState<ContactFormValues>(initialValues)
   const [errors, setErrors] = useState<ContactFieldErrors>({})
   // Fields are only re-checked as they change once a submit has failed.
   const [hasFailedSubmit, setHasFailedSubmit] = useState(false)

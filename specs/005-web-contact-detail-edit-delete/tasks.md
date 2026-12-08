@@ -234,7 +234,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `C/ContactForm.tsx`
   - **Done when:** the ACs pass; all spec 004 create-form tests are green. The suite, lint, typecheck, and build are green.
 
-- [ ] T-16: Edit page: route, prefilled form, load states, client rules, Cancel
+- [x] T-16: Edit page: route, prefilled form, load states, client rules, Cancel — done 2026-12-08: /contacts/:id/edit route, EditContactPage (data first, form never unmounts once loaded), ContactForm initialValues read once, toContactFormValues, shared ContactLoadState used by the detail page too; 19 tests; review APPROVE after 1 fix cycle (failed background refetch replaced the form and lost typed values)
   - **ACs:** AC-037, AC-038, AC-039, AC-049, AC-050, AC-054 (edit); AC-004 (edit route row)
   - **Depends on:** T-05, T-15
   - **Tests (test-writer):**

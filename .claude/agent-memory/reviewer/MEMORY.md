@@ -1,6 +1,6 @@
 - [Spec test-edit whitelist](project_spec004_test_edits.md) — verify older-spec test edits match plan's whitelist hunk by hunk
 - [Test-driven aria attributes](feedback_test_driven_aria.md) — flag aria-label added only so getByRole name queries work (term role has no name from content)
-- [Render rule predicates](feedback_render_rule_predicates.md) — check page if-chains against plan rules literally; refetch-fails-with-data often untested
+- [Render rule predicates](feedback_render_rule_predicates.md) — check page if-chains against plan rules literally; refetch-fails-with-data untested (detail AND edit pages)
 - [TZ guard needs forks pool](project_tz_guard_pool.md) — runtime process.env.TZ only works in Vitest forks pool; scratch-copy mutation recipe
 - [TanStack pending reset](feedback_tanstack_pending_reset.md) — no-data refetch clears error: `|| isError` clauses untested, 404 screens flicker
 - [Route id vs API id](project_route_id_vs_api_id.md) — cache keys use route :id; contact.data.id misses on uppercase/N-format GUID URLs
