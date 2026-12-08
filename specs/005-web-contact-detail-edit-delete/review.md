@@ -557,3 +557,67 @@ Nothing is clearly fragile enough to rate as a finding. If it happens again, see
 
 **Notes:**
 - AC-034 requires `disabled`. Under the HTML focus-fixup rule, a real browser moves focus to `body` when the focused checkbox becomes disabled, so a keyboard user who toggles with Space has to Tab back to the list. jsdom can't show this. See Open questions.
+
+## T-14: 2026-12-08: CHANGES_REQUESTED
+
+**Checks:** `npm --prefix web test`: 480 passed (480), 23 files · `npm --prefix web run lint` pass · `npm --prefix web run typecheck` pass · `prettier --check web/src/features/todos web/src/components` pass. No `.only`/`.skip`/`.todo` in `web/src/features/todos`. Backend untouched. The untracked `.vscode/` folder is not part of this task and must stay out of the T-14 commit.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-035 | `shows the no-longer-exists alert, refetches and drops the to-do when complete answers 404`, `… when reopen answers 404`, `moves focus to the 404 alert after a keyboard toggle and keeps it after the refetch` | yes for a first 404. A second 404 is not covered (Blocking 1) |
+| AC-036 | `shows the try-again alert … when complete answers 500`, `… on a network error`, `removes the alert and checks the box when ticking again succeeds after a failure` | yes |
+
+**Mutation checks** (scratch copy of `web/`, `node_modules` symlinked, repo untouched):
+| Mutation | Result |
+|---|---|
+| `TodoItem` refocuses the checkbox on a 404 too (drop `!isGone`) | killed (focus test) |
+| no `invalidateQueries` on 404 | killed (3 tests) |
+| `isNotFound` → always `false` | killed (3 tests) |
+| no `onSuccess()` clear | killed (`removes the alert …`) |
+| no `tabIndex={-1}` on the gone alert | killed (focus test) |
+| section effect focuses the alert regardless of `document.activeElement` | **survives** (Should-fix 2) |
+| section `useLayoutEffect` → `useEffect` | survives; equivalent here (the alert is focusable as soon as it commits), not a finding |
+
+**Probes** (scratch-only tests, deleted):
+- **P1, a second 404 on another item:** fails. `Call back` answers 404 (alert focused, item removed). Then `Send invoice` is toggled from the keyboard, focus drops to `body` while pending, and its reopen answers 404. Afterwards focus is on **`body`**, not the alert. `notice` is already `{ kind: 'gone' }`, so `isGone` stays `true`, the section's effect (deps `[isGone]`) doesn't re-run, and `TodoItem` skips its own refocus because of `isGone`. The alert is also the same DOM node with the same text, so a screen reader announces nothing for the second 404.
+- **P2, alert while a retry is pending:** the AC-036 alert from the first failure stays up while the retry is pending. When the retry fails again, it is the **same node** with the same text, so it isn't re-announced. plan.md:76 says the alert "is cleared when any item starts a new complete/reopen". The code clears it only on success (`ContactTodosSection.tsx:70`).
+- **P3, a 500 on `Call back` then a 404 on `Send invoice`:** passes. One alert, it switches to `This to-do no longer exists.`, and it takes focus (`isGone` goes false → true).
+
+**Other checks:**
+- **Callbacks in a fresh `outcome` object each render:** fine with query-core 5.104. `useMutation` calls `observer.setOptions` on each render, and the observer pushes the new options into the current mutation while it is `pending` (`mutationObserver.js:62`), so the latest callbacks run. The closures capture only `setNotice` (stable) and `todo.title`. Hook-level callbacks still run if the item unmounts while pending, and `setNotice` belongs to the section, which stays mounted.
+- **`onError` returns nothing** (block body, `void invalidateQueries`), so the mutation settles straight away and the checkbox isn't held disabled until the refetch finishes.
+- **Layout-effect order:** child layout effects run before the parent's. When the notice and the mutation's error state commit together, `TodoItem` skips (it reads `isGone` from its own `setDone.error`), then the section focuses the alert. When they commit separately, the section focuses the alert first and `TodoItem` skips later. Robust in both orders for a **first** 404.
+- **`ErrorAlert` `ref`/`tabIndex`:** React 19 ref-as-prop works (the focus test passes). Only the gone alert passes `tabIndex`, so every other `ErrorAlert` renders without a `tabindex` attribute and isn't focusable.
+- **Interaction with add / load errors:** the add form's alerts live inside the form, and the to-dos load-error alert lives in the body. Both are independent of the notice. After a 404, if the refetch fails, the section shows both the gone alert and the load error. That's acceptable (two different facts).
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Blocking | test-writer, then implementer | web/src/features/todos/ContactTodosSection.tsx:24-27, :70; web/src/features/todos/useTodos.ts:66-77 | The notice isn't cleared when a new complete/reopen **starts** (plan.md:76), only on success. Consequences, confirmed by P1 and P2: (a) after one 404, a second 404 on another item leaves keyboard focus on `body` (the section's effect doesn't re-run because `isGone` is unchanged, and `TodoItem` skips its own refocus), which breaks the owner's focus decision (plan.md:78); (b) a repeated identical failure or 404 isn't re-announced, because the same alert node keeps the same text. | Test-writer: add (1) `moves focus to the alert again when a second to-do answers 404 [AC-035]`: after the first 404 has removed `Call back`, toggle `Send invoice` from the keyboard, hold it, `dropFocus`, release a 404, then assert the alert has focus; and (2) `removes the alert while a retry is pending [AC-036]`: after a 500, tick again with a held POST and assert `queryByRole('alert')` is null while pending. Implementer: add a start callback to `SetTodoDoneOutcome` (for example `onStart`, called from a hook-level `onMutate`) that clears the notice, so the next failure mounts a fresh alert and `isGone` goes false → true. |
+| 2 | Should-fix | test-writer | web/src/features/todos/ContactTodosSection.toggle.test.tsx (after line 307) | The "only if focus is still on `body`" condition for the 404 alert (plan.md:78, owner-confirmed) has no test: a section effect that always focuses the alert passes every test, so the alert could steal focus from a user who has already moved on. | Add `does not move focus to the 404 alert when the owner moved focus elsewhere while pending [AC-035]`, modelled on `does not pull focus back …` (line 230): hold a 404, `dropFocus`, focus the `Title` textbox, release, and assert `Title` keeps focus after the alert shows. |
+
+### T-14 re-review (fix cycle 1): 2026-12-08: APPROVE
+
+**Checks:** `npm --prefix web test`: 483 passed (483), 23 files · lint pass · typecheck pass · `prettier --check web/src/features/todos web/src/components` pass. No `.only`/`.skip`/`.todo`.
+
+**Blocking 1: resolved.** `SetTodoDoneOutcome` gains `onStart`, which is passed as the hook-level `onMutate` (`useTodos.ts:60`). The section clears its notice on start (`onStart: () => onNotice(null)`), so the next failure mounts a fresh alert, and the `[isGone]` effect fires again (false → true). New tests in `alert lifecycle and focus ownership`: `moves focus to the alert again when a second to-do answers 404 [AC-035]` and `removes the alert while a retry is pending and shows it again when the retry fails [AC-036]`. **Should-fix 2: resolved** by `does not pull focus to the 404 alert when the owner moved it elsewhere while pending [AC-035]`.
+
+**Mutation checks** (scratch copy):
+| Mutation | Result |
+|---|---|
+| section effect always focuses the alert | killed (focus-ownership guard) |
+| no `onMutate: onStart` | killed (both new Blocking-1 tests) |
+| `onStart` a no-op in the section | killed (both) |
+| no clear in `onSuccess` | survives; see Nit 3 |
+
+**Robustness probes** (scratch-only, 3 runs each, all passed):
+- A second 404 that starts while the first 404's refetch is still held. Focus ends on the fresh alert, and stays there after the held refetch and the second refetch remove both items.
+- Both items pending at once, both answer 404. The first 404 focuses the alert. The second only updates the notice (`isGone` stays true), and focus stays on the same alert. It isn't re-announced, which is acceptable (same message, already focused).
+- A 500 on `Call back`, then a keyboard toggle of `Send invoice` that answers 404. The 500 alert is cleared on start, and the 404 alert shows and takes focus.
+- The 404 alert is focused while another item is pending. That item's 200 clears the alert, and focus lands on the item's checkbox (not `body`). Its 500 replaces the alert, and focus also lands on its checkbox.
+
+**New findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 3 | Nit | none required | web/src/features/todos/ContactTodosSection.tsx (`onSuccess: () => onNotice(null)`) | Since the start clear landed, the success clear only matters when another item failed while this one was pending. In that case it hides the other item's failure (or the 404 notice) because of an unrelated success. plan.md:76 names only "cleared when any item starts". Every test passes without it. | Optionally drop the `onSuccess` clear, so the notice follows plan.md:76 exactly. |

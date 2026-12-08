@@ -251,3 +251,231 @@ describe('ContactTodosSection: complete races and route ids', () => {
     expect(other).toHaveFocus()
   })
 })
+
+/** GETs omit the to-do once the action POST has answered 404, like a server that deleted it. */
+function serveGoneAfter404(
+  contact: { id: string },
+  todos: Todo[],
+  gone: Todo,
+  action: 'complete' | 'reopen',
+  gate?: { promise: Promise<unknown> },
+) {
+  let deleted = false
+  server.use(
+    http.get(`/api/contacts/${contact.id}/todos`, () =>
+      HttpResponse.json(todosPage(deleted ? todos.filter((t) => t.id !== gone.id) : todos)),
+    ),
+    http.post(`/api/todos/${gone.id}/${action}`, async () => {
+      if (gate) await gate.promise
+      deleted = true
+      return problemJson(404)
+    }),
+  )
+}
+
+describe('ContactTodosSection: to-do gone and unexpected failure', () => {
+  it('shows the no-longer-exists alert, refetches and drops the to-do when complete answers 404 [AC-035]', async () => {
+    const { contact, callBack, invoice, user } = await renderDetail()
+    serveGoneAfter404(contact, [callBack, invoice], callBack, 'complete')
+    const requests = recordRequests()
+
+    await user.click(screen.getByRole('checkbox', { name: 'Call back' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This to-do no longer exists.')
+    await waitFor(() => expect(todosGets(requests, contact.id)).toHaveLength(1))
+    await waitFor(() =>
+      expect(screen.queryByRole('checkbox', { name: 'Call back' })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('This to-do no longer exists.')
+  })
+
+  it('shows the no-longer-exists alert, refetches and drops the to-do when reopen answers 404 [AC-035]', async () => {
+    const { contact, callBack, invoice, user } = await renderDetail()
+    serveGoneAfter404(contact, [callBack, invoice], invoice, 'reopen')
+    const requests = recordRequests()
+
+    await user.click(screen.getByRole('checkbox', { name: 'Send invoice' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This to-do no longer exists.')
+    await waitFor(() => expect(todosGets(requests, contact.id)).toHaveLength(1))
+    await waitFor(() =>
+      expect(screen.queryByRole('checkbox', { name: 'Send invoice' })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('This to-do no longer exists.')
+  })
+
+  it('moves focus to the 404 alert after a keyboard toggle and keeps it after the refetch [AC-035]', async () => {
+    const { contact, callBack, invoice, user } = await renderDetail()
+    const gate = deferred()
+    serveGoneAfter404(contact, [callBack, invoice], callBack, 'complete', gate)
+    const requests = recordRequests()
+    screen.getByRole('checkbox', { name: 'Call back' }).focus()
+    await user.keyboard(' ')
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Call back' })).toBeDisabled())
+    // jsdom keeps focus on a disabled control; browsers drop it. Mimic the browser.
+    dropFocus(screen.getByRole('checkbox', { name: 'Call back' }))
+    expect(document.body).toHaveFocus()
+
+    gate.resolve()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('This to-do no longer exists.')
+    expect(alert).toHaveAttribute('tabindex', '-1')
+    await waitFor(() => expect(alert).toHaveFocus())
+    await waitFor(() => expect(todosGets(requests, contact.id)).toHaveLength(1))
+    await waitFor(() =>
+      expect(screen.queryByRole('checkbox', { name: 'Call back' })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('alert')).toHaveFocus()
+  })
+
+  it('shows the try-again alert and an unchecked, enabled checkbox when complete answers 500 [AC-036]', async () => {
+    const { callBack, user } = await renderDetail()
+    server.use(http.post(`/api/todos/${callBack.id}/complete`, () => problemJson(500)))
+
+    await user.click(screen.getByRole('checkbox', { name: 'Call back' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      `Couldn't update "Call back". Try again.`,
+    )
+    expect(screen.getByRole('checkbox', { name: 'Call back' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Call back' })).toBeEnabled()
+  })
+
+  it('shows the try-again alert and an unchecked, enabled checkbox on a network error [AC-036]', async () => {
+    const { callBack, user } = await renderDetail()
+    server.use(http.post(`/api/todos/${callBack.id}/complete`, () => HttpResponse.error()))
+
+    await user.click(screen.getByRole('checkbox', { name: 'Call back' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      `Couldn't update "Call back". Try again.`,
+    )
+    expect(screen.getByRole('checkbox', { name: 'Call back' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Call back' })).toBeEnabled()
+  })
+
+  it('removes the alert and checks the box when ticking again succeeds after a failure [AC-036]', async () => {
+    const { callBack, user } = await renderDetail()
+    let calls = 0
+    server.use(
+      http.post(`/api/todos/${callBack.id}/complete`, () => {
+        calls += 1
+        return calls === 1
+          ? problemJson(500)
+          : HttpResponse.json({
+              ...callBack,
+              isDone: true,
+              completedAt: '2026-01-03T09:00:00+00:00',
+            })
+      }),
+    )
+    await user.click(screen.getByRole('checkbox', { name: 'Call back' }))
+    await screen.findByRole('alert')
+
+    await user.click(screen.getByRole('checkbox', { name: 'Call back' }))
+
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Call back' })).toBeChecked())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('ContactTodosSection: alert lifecycle and focus ownership', () => {
+  it('moves focus to the alert again when a second to-do answers 404 [AC-035]', async () => {
+    const { contact, callBack, invoice, user } = await renderDetail()
+    const gate = deferred()
+    const firstGate = deferred()
+    const deleted = new Set<string>()
+    server.use(
+      http.get(`/api/contacts/${contact.id}/todos`, () =>
+        HttpResponse.json(todosPage([callBack, invoice].filter((t) => !deleted.has(t.id)))),
+      ),
+      http.post(`/api/todos/${callBack.id}/complete`, async () => {
+        await firstGate.promise
+        deleted.add(callBack.id)
+        return problemJson(404)
+      }),
+      http.post(`/api/todos/${invoice.id}/reopen`, async () => {
+        await gate.promise
+        deleted.add(invoice.id)
+        return problemJson(404)
+      }),
+    )
+    screen.getByRole('checkbox', { name: 'Call back' }).focus()
+    await user.keyboard(' ')
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Call back' })).toBeDisabled())
+    // jsdom keeps focus on a disabled control; browsers drop it. Mimic the browser.
+    dropFocus(screen.getByRole('checkbox', { name: 'Call back' }))
+    firstGate.resolve()
+    const first = await screen.findByRole('alert')
+    await waitFor(() => expect(first).toHaveFocus())
+    await waitFor(() =>
+      expect(screen.queryByRole('checkbox', { name: 'Call back' })).not.toBeInTheDocument(),
+    )
+
+    screen.getByRole('checkbox', { name: 'Send invoice' }).focus()
+    await user.keyboard(' ')
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: 'Send invoice' })).toBeDisabled(),
+    )
+    // jsdom keeps focus on a disabled control; browsers drop it. Mimic the browser.
+    dropFocus(screen.getByRole('checkbox', { name: 'Send invoice' }))
+    expect(document.body).toHaveFocus()
+    // Starting the second toggle clears the earlier alert, so the next one is freshly shown.
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+
+    gate.resolve()
+
+    const second = await screen.findByRole('alert')
+    expect(second).toHaveTextContent('This to-do no longer exists.')
+    await waitFor(() => expect(second).toHaveFocus())
+  })
+
+  it('removes the alert while a retry is pending and shows it again when the retry fails [AC-036]', async () => {
+    const { callBack, user } = await renderDetail()
+    const gate = deferred()
+    let calls = 0
+    server.use(
+      http.post(`/api/todos/${callBack.id}/complete`, async () => {
+        calls += 1
+        if (calls === 2) await gate.promise
+        return problemJson(500)
+      }),
+    )
+    await user.click(screen.getByRole('checkbox', { name: 'Call back' }))
+    await screen.findByRole('alert')
+
+    await user.click(screen.getByRole('checkbox', { name: 'Call back' }))
+
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Call back' })).toBeDisabled())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    gate.resolve()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      `Couldn't update "Call back". Try again.`,
+    )
+  })
+
+  it('does not pull focus to the 404 alert when the owner moved it elsewhere while pending [AC-035]', async () => {
+    const { contact, callBack, invoice, user } = await renderDetail()
+    const gate = deferred()
+    serveGoneAfter404(contact, [callBack, invoice], callBack, 'complete', gate)
+    screen.getByRole('checkbox', { name: 'Call back' }).focus()
+    await user.keyboard(' ')
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Call back' })).toBeDisabled())
+    // jsdom keeps focus on a disabled control; browsers drop it. Mimic the browser.
+    dropFocus(screen.getByRole('checkbox', { name: 'Call back' }))
+    const other = screen.getByRole('textbox', { name: 'Title' })
+    other.focus()
+    expect(other).toHaveFocus()
+
+    gate.resolve()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This to-do no longer exists.')
+    await waitFor(() =>
+      expect(screen.queryByRole('checkbox', { name: 'Call back' })).not.toBeInTheDocument(),
+    )
+    expect(other).toHaveFocus()
+  })
+})

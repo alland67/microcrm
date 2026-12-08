@@ -209,7 +209,7 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `T/useTodos.ts` (`useSetTodoDone`), `T/TodoItem.tsx`, `T/ContactTodosSection.tsx`
   - **Done when:** the ACs pass; each item owns its mutation; no optimistic update. The suite, lint, typecheck, and build are green.
 
-- [ ] T-14: Complete and reopen: to-do gone, unexpected failure
+- [x] T-14: Complete and reopen: to-do gone, unexpected failure — done 2026-12-08: section-level alert (404 no-longer-exists + refetch, unexpected try-again), cleared when any toggle starts, 404 alert focused only if focus fell to the page; ErrorAlert optional tabIndex/ref; 9 tests; review APPROVE after 1 fix cycle (alert not cleared on start); nit deferred to FINAL: drop the clear-on-success, which can hide another item’s failure
   - **ACs:** AC-035, AC-036
   - **Depends on:** T-13, T-05
   - **Tests (test-writer):** `T/ContactTodosSection.toggle.test.tsx` (extended):
