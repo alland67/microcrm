@@ -1123,3 +1123,24 @@ Verified:
 | 4 | Nit (docs follow-up) | documenter | specs/005-web-contact-detail-edit-delete/plan.md:263; this file's T-10/FINAL AC-023 rows (e.g. line 992) | The plan snippet shows the old `INVALID_DATE` value; the earlier AC-023 coverage rows say page-level coverage isn't possible in jsdom, which T-22's stub now provides for the message. | As-built note in plan.md; no edit to earlier review sections needed. |
 
 No Blocking findings. NFR-008 step 2 (real browser, partial date) still needs the owner's manual check with the new text.
+
+## NFR-008 owner manual check: 2026-12-09: PASS
+
+**Setup:** `DEV_API_CMD` and `DEV_WEB_CMD` against the real API, in a real browser, with VoiceOver (macOS) for the screen-reader steps. The owner ran the 10-step checklist (FINAL section above and `tasks.md` FINAL) and reported all steps as passing. Direct API calls (steps 3, 4 and 6) were made with `curl` against `http://localhost:5080`.
+
+**Finding during the first run (step 2), fixed before the rerun:** the native date picker shows the browser's locale format (mm/dd/yyyy for the owner), so the client message `Must be a valid date in YYYY-MM-DD format.` named a format the owner never sees. With the owner's approval, AC-023 was amended and the client message changed to `Must be a valid date.` (T-22, commits fa72475 and a96724f; review APPROVE above). The rerun of step 2 shows the new message.
+
+| Step | Result |
+|---|---|
+| 1. Create | pass |
+| 2. Add to-dos (partial due date shows `Must be a valid date.`, no bubble, nothing sent; Title focused after add) | pass (after T-22) |
+| 3. Complete and reopen, keyboard, to-do gone | pass |
+| 4. Edit, 409 duplicate email, email trimming and `ada@` on edit and create | pass |
+| 5. Cancel while saving | pass |
+| 6. Delete keeps the to-dos with `contactId: null` | pass |
+| 7. Dialog in a real browser (NFR-007) | pass |
+| 8. Screen reader announcements | pass |
+| 9. Alerts look alike (NFR-006) | pass |
+| 10. Retry timing (optional) | pass |
+
+Spec 005 is **Done**.

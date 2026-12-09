@@ -1,6 +1,6 @@
 # 005: Web: contact detail, edit, delete, and that contact's to-dos
 
-**Status:** Approved (Done pending the owner's NFR-008 manual check; see review.md FINAL)
+**Status:** Done (2026-12-09; owner's NFR-008 manual check passed, recorded in review.md)
 **Type:** Feature
 **Author:** Allan Downs with planner
 **Created:** 2026-12-07  **Approved:** 2026-12-07
