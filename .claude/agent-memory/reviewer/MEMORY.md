@@ -15,3 +15,4 @@
 - [Inert vs live region](feedback_inert_live_region_timing.md) — passive-effect inert restore: dialog-triggered notice lands while #root inert; removeQueries order untestable
 - [Shared predicate wiring](project_shared_predicate_wiring.md) — mutate call sites too: inline broader predicate in hooks survived T-21 (unit table only)
 - [FINAL roll-up recipe](feedback_final_traceability_rollup.md) — AC IDs collide across specs; roll up only titles added on the branch; check `-` lines everywhere
+- [Client vs server message](feedback_client_vs_server_message.md) — changed client text: MSW 400 fixtures keep API text; grep docs/CHANGELOG for old string

@@ -48,4 +48,5 @@ Tests assert the exact canonical message for each rule, plus the generic style c
 - The documenter records the rule in `docs/conventions.md` (Errors row) when spec 002 is documented. The implementer can't edit that file.
 - Later specs (to-dos, 003) use the same canonical messages for the same rules and add new ones in the same style.
 - Amendment (2026-10-05, spec 003): the four rows above were added for the to-dos API. `Required.`, `Must be {max} characters or fewer.` and `Must be an integer between {min} and {max}.` are reused unchanged for `title`, `notes`, `page` and `pageSize`. The `status` message lists its values literally, so adding a status value means changing that message.
+- Amendment (2026-12-09, spec 005 T-22): the web client's own Due date rule uses `Must be a valid date.` because the native date picker shows the locale's format, so naming `YYYY-MM-DD` would mislead. The API table above is unchanged, and server 400 messages are still shown verbatim.
 - The web client can display `errors[field]` verbatim under the field.

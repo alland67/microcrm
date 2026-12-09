@@ -263,6 +263,8 @@ export function dueText(dueDate: string | null): string | null   // `Due ${dueDa
 export const INVALID_DATE = 'Must be a valid date in YYYY-MM-DD format.'
 ```
 
+> As built (T-22, 2026-12-09): `INVALID_DATE` is `Must be a valid date.` (AC-023 amended; the native picker shows the locale format). The API message is unchanged and server 400 messages are shown verbatim. The page-level AC-023 message is now covered by a test in `ContactTodosSection.add.test.tsx` that stubs `validity.badInput`.
+
 ### Components (props)
 ```ts
 // components/ErrorAlert.tsx

@@ -71,7 +71,7 @@ web/src/
                 another feature (the contact page) is imported from here, not copied
   components/   shared presentational components and their CSS modules (AppLayout, Pagination, NotFoundPage,
                 ErrorAlert, ModalDialog, FieldError.module.css)
-  lib/          shared helpers: validationMessages.ts (the ADR-0006 texts, once), notice.ts + useNoticeHere.ts
+  lib/          shared helpers: validationMessages.ts (the ADR-0006 texts, once; exception: `INVALID_DATE` is `Must be a valid date.`, deliberately unlike the API's `... in YYYY-MM-DD format.` because the native date picker shows the locale's format; server 400 messages are still shown verbatim), notice.ts + useNoticeHere.ts
                 (one-off notices), queryClient.ts (retry policy, `createQueryClient`)
   test/         setup.ts, renderWithProviders.tsx, deferred.ts, msw/ (handlers, server, fixtures, problems, requests, contactHandlers)
 ```
