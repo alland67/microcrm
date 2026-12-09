@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import type { Contact } from '../../api/types'
 import { contactDisplayName } from './contactName'
 
@@ -16,7 +17,9 @@ export function ContactsTable({ contacts }: { contacts: readonly Contact[] }) {
       <tbody>
         {contacts.map((c) => (
           <tr key={c.id}>
-            <td>{contactDisplayName(c)}</td>
+            <td>
+              <Link to={`/contacts/${encodeURIComponent(c.id)}`}>{contactDisplayName(c)}</Link>
+            </td>
             <td>{c.email}</td>
             <td>{c.company}</td>
             <td>{c.phone}</td>

@@ -127,8 +127,8 @@ EARS format. Each must be independently testable. IDs are stable; never renumber
 | AC-042 | WHEN the API responds 409 Conflict to a create request THE SYSTEM SHALL show `A contact with this email already exists.` under Email, mark Email invalid, keep everything the owner typed, and stay on the create page. |
 | AC-043 | WHEN the create request ends in an unexpected failure THE SYSTEM SHALL show a form-level error (role `alert`) saying the contact couldn't be saved and to try again, keep everything the owner typed, re-enable "Save", and stay on the create page. |
 | AC-044 | WHEN the owner submits again after a failed create THE SYSTEM SHALL clear the previous server errors before showing the outcome of the new attempt. |
-| AC-045 | WHEN the API responds 201 Created THE SYSTEM SHALL navigate to the contacts list page (page 1, no search) and show a confirmation (role `status`) naming the new contact, for example `Contact "Ada Lovelace" created.` |
-| AC-046 | WHEN the owner returns to the list after a successful create THE SYSTEM SHALL fetch the list from the API again rather than show a list cached before the create, so a new contact that belongs on page 1 appears in the table. |
+| AC-045 | **Superseded by spec 005 AC-052** (create now lands on the new contact's detail page `/contacts/{id}`, replacing the create page in the history, with the same confirmation). Original text: WHEN the API responds 201 Created THE SYSTEM SHALL navigate to the contacts list page (page 1, no search) and show a confirmation (role `status`) naming the new contact, for example `Contact "Ada Lovelace" created.` |
+| AC-046 | **Replaced by spec 005 AC-053** (the "returns to the list" trigger no longer exists; the rule is now "opens the contacts list after a successful create"). Original text: WHEN the owner returns to the list after a successful create THE SYSTEM SHALL fetch the list from the API again rather than show a list cached before the create, so a new contact that belongs on page 1 appears in the table. |
 
 ### Create form: cancel
 | ID | Criterion |
@@ -179,7 +179,20 @@ Modules (under `web/src/`):
 
 Tests: co-located `*.test.ts(x)` (13 files, 301 tests); helpers in `web/src/test/`. AC to test mapping: `tasks.md` Traceability. Review: `review.md` (FINAL: APPROVE).
 
-Open follow-ups (none block this spec; recorded in `docs/roadmap.md`):
+Changes made under spec 005 (as built, 2026-12-08; owner-approved spec changes, not weakenings):
+- AC-045 is superseded by spec 005 AC-052 and AC-046 is replaced by spec 005 AC-053 (see the table above). Spec 004 AC-047 (Cancel goes to the list) still holds when no request is in progress.
+- Spec 004 tests edited by spec 005 (`specs/005-web-contact-detail-edit-delete/plan.md`, "Spec 004 test changes", items 1 to 7, plus three owner-approved additions):
+  1. Four `queryByRole('status')` assertions (`ContactsPage.test.tsx`, `ContactsPage.search.test.tsx`; AC-008, AC-049) are scoped to `main`, because the shell now always renders a Notifications `status`.
+  2. Four `findByRole('status')` loading queries are scoped to `main` the same way.
+  3. The `GoToListWithState` helper, the well-formed-state test and the state table for AC-045 moved to `components/AppLayout.test.tsx` as spec 005 AC-004 tests (notice state is read by the shell now).
+  4. The five AC-045/AC-046 tests in `NewContactPage.test.tsx` are rewritten against spec 005 AC-052/AC-053.
+  5. The AC-044 retry test expects the new contact's detail path instead of `/contacts`.
+  6. `sends one POST with the trimmed values of all six fields [AC-038]` keeps its padded email value and gains a comment: with `type="email"` jsdom strips the padding, and Email trimming is proven by the `contactFormRules` unit tests.
+  7. `contactFormRules.test.ts` gains the blank-first-name rows (Nit 28).
+  - Approved extras: the AC-053 test finds the row with `findByRole('cell', { name: /Lovelace/ })`; `renderCreatePage()` serves the created contact so the detail page's GET has a handler; spec 005's own id-encoding test uses an exact path filter.
+- Spec 004's follow-ups for Nit 24, Nit 28, Finding 31, Finding 32, the live region, push vs replace after create, and the retry policy are resolved by spec 005 (AC-054, the Nit 28 rows, AC-051, `ErrorAlert`, the Notifications region, AC-052, AC-061).
+
+Open follow-ups (none block this spec; recorded in `docs/roadmap.md`; the items resolved by spec 005 are listed above):
 - Cancel stays enabled while saving (Finding 31); alert styling (Finding 32); `type="email"` on the Email input (Nit 24); blank-`firstName` unit row (Nit 28); persistent live region; push vs replace after create.
 - TanStack default retry (about 7 s before the list error); Vite favicon; `path-guard.sh` gap for Bash `git checkout`/`restore`.
 - The owner's manual browser check (FINAL review, steps 1 to 7) was pending at review time.

@@ -1,0 +1,18 @@
+- [Spec test-edit whitelist](project_spec004_test_edits.md) — verify older-spec test edits match plan's whitelist hunk by hunk
+- [Test-driven aria attributes](feedback_test_driven_aria.md) — flag aria-label added only so getByRole name queries work (term role has no name from content)
+- [Render rule predicates](feedback_render_rule_predicates.md) — check page if-chains against plan rules literally; refetch-fails-with-data untested (detail AND edit pages)
+- [TZ guard needs forks pool](project_tz_guard_pool.md) — runtime process.env.TZ only works in Vitest forks pool; scratch-copy mutation recipe
+- [TanStack pending reset](feedback_tanstack_pending_reset.md) — no-data refetch clears error: `|| isError` clauses untested, 404 screens flicker
+- [Route id vs API id](project_route_id_vs_api_id.md) — cache keys use route :id; contact.data.id misses on uppercase/N-format GUID URLs
+- [Plan case lists leave mutants](feedback_plan_mutation_lists.md) — mutate every validator bound/anchor; plan-listed cases missed day 00, ^ anchor
+- [Awaited invalidation](project_awaited_invalidation.md) — onSuccess returning invalidateQueries promise keeps isPending and delays success UI until refetch
+- [Server-error form parity](feedback_server_error_form_parity.md) — new forms skip hasFailedSubmit-on-server-error; probe 3 cases, client-blocked per alert branch
+- [Scratch cd guard](feedback_scratch_cd_guard.md) — use cd "$S" || exit and absolute paths; unguarded rm -rf src wiped backend once
+- [setQueryData refetch race](project_setquerydata_refetch_race.md) — same-page cache writes lose to in-flight refetch; not when navigation unmounts all observers (abort)
+- [Notice clear on start](feedback_notice_clear_on_start.md) — probe a repeat failure: alerts not cleared on start don't refocus/re-announce (T-14)
+- [MSW unhandled is noise](project_msw_unhandled_noise.md) — onUnhandledRequest 'error' doesn't fail tests; grep verbose output after new navigation/fetches
+- [Local UI state across load states](feedback_page_local_ui_state_across_load_states.md) — dialog-open useState above a load-state early return reappears after Try again
+- [Inert vs live region](feedback_inert_live_region_timing.md) — passive-effect inert restore: dialog-triggered notice lands while #root inert; removeQueries order untestable
+- [Shared predicate wiring](project_shared_predicate_wiring.md) — mutate call sites too: inline broader predicate in hooks survived T-21 (unit table only)
+- [FINAL roll-up recipe](feedback_final_traceability_rollup.md) — AC IDs collide across specs; roll up only titles added on the branch; check `-` lines everywhere
+- [Client vs server message](feedback_client_vs_server_message.md) — changed client text: MSW 400 fixtures keep API text; grep docs/CHANGELOG for old string

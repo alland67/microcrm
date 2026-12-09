@@ -1,11 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { useEffect } from 'react'
-import { useNavigate } from 'react-router'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { App } from '../../App'
 import { deferred } from '../../test/deferred'
 import { aContact, contactsPage } from '../../test/msw/fixtures'
+import { serveContact } from '../../test/msw/contactHandlers'
 import { recordRequests } from '../../test/msw/requests'
 import { conflictProblem, problemJson, validationProblem } from '../../test/msw/problems'
 import { server } from '../../test/msw/server'
@@ -19,6 +18,7 @@ function field(label: Label) {
 }
 
 function renderCreatePage() {
+  serveContact(aContact({ id: '00000000-0000-7000-8000-00000000ffff' }))
   const requests = recordRequests()
   const view = renderWithProviders(<App />, { route: '/contacts/new' })
   return { ...view, requests }
@@ -70,6 +70,8 @@ describe('Create contact page: sending a valid form', () => {
     const { user, requests } = renderCreatePage()
     await fill(user, 'First name', '  Ada ')
     await fill(user, 'Last name', ' Lovelace ')
+    // jsdom sanitizes type="email" values (strips surrounding whitespace), so Email trimming is
+    // proven by the toCreateContactRequest `trims every field [AC-038]` unit test.
     await fill(user, 'Email', ' ada@example.com ')
     await fill(user, 'Phone', ' 555-0100 ')
     await fill(user, 'Company', ' Analytical Engines ')
@@ -243,20 +245,31 @@ describe('Create contact page: saving state', () => {
   })
 })
 
-function renderAt(route: string, ui = <App />) {
+function renderAt(route: string) {
   const requests = recordRequests()
-  const view = renderWithProviders(ui, { route })
+  const view = renderWithProviders(<App />, { route })
   return { ...view, requests }
+}
+
+/** The id the default create handler and `holdCreate` answer with. */
+const NEW_ID = '00000000-0000-7000-8000-00000000ffff'
+
+/** Registers the detail GET for the contact the create handlers answer with. */
+function serveCreated(firstName: string, lastName: string | null = null) {
+  serveContact(aContact({ id: NEW_ID, firstName, lastName }))
+}
+
+function notifications() {
+  return screen.getByRole('status', { name: 'Notifications' })
 }
 
 function listGets(requests: Harness['requests']) {
   return requests.filter((r) => r.method === 'GET' && r.url.pathname === '/api/contacts')
 }
 
-/** The confirmation text, which must sit inside an element with role `status`. */
+/** The confirmation text, which must sit inside the Notifications region. */
 async function findConfirmation(text: string) {
-  const element = await screen.findByText(text)
-  expect(element.closest('[role="status"]')).not.toBeNull()
+  expect(await within(notifications()).findByText(text)).toBeInTheDocument()
 }
 
 async function openNewAndSave(user: Harness['user'], firstName: string, lastName?: string) {
@@ -266,19 +279,27 @@ async function openNewAndSave(user: Harness['user'], firstName: string, lastName
   await save(user)
 }
 
-describe('Create contact page: success goes back to the list', () => {
-  it('returns to /contacts with no search or page and confirms the new contact by full name [AC-045]', async () => {
-    const { user, getLocation } = renderAt('/contacts?search=zed&page=2')
+describe('Create contact page: success opens the new contact', () => {
+  it("navigates to the new contact's page, replacing the create page, and announces it by full name [AC-052]", async () => {
+    serveCreated('Ada', 'Lovelace')
+    const { user, getLocation, goBack } = renderAt('/contacts?search=zed&page=2')
 
     await openNewAndSave(user, 'Ada', 'Lovelace')
 
     await findConfirmation('Contact "Ada Lovelace" created.')
+    expect(getLocation().pathname).toBe(`/contacts/${NEW_ID}`)
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Ada Lovelace' }),
+    ).toBeInTheDocument()
+
+    await goBack()
+
     expect(getLocation().pathname).toBe('/contacts')
-    expect(getLocation().search).toBe('')
-    expect(screen.getByRole('heading', { level: 1, name: 'Contacts' })).toBeInTheDocument()
+    expect(getLocation().search).toBe('?search=zed&page=2')
   })
 
-  it('names a first-name-only contact by first name alone [AC-045]', async () => {
+  it('names a first-name-only contact by first name alone [AC-052]', async () => {
+    serveCreated('Cher')
     const { user } = renderAt('/contacts')
 
     await openNewAndSave(user, 'Cher')
@@ -286,29 +307,31 @@ describe('Create contact page: success goes back to the list', () => {
     await findConfirmation('Contact "Cher" created.')
   })
 
-  it('shows no confirmation on the list before any create [AC-045]', async () => {
+  it('shows no created notice before any create [AC-052]', async () => {
     renderAt('/contacts')
 
     await screen.findByRole('heading', { level: 1, name: 'Contacts' })
-    expect(screen.queryByText(/created\./)).not.toBeInTheDocument()
+    expect(notifications()).toBeEmptyDOMElement()
   })
 
-  it('stays on the create page and shows no confirmation while the POST is held [AC-045]', async () => {
+  it('stays on the create page and shows no confirmation while the POST is held [AC-052]', async () => {
     const { release } = holdCreate()
+    serveCreated('Ada', 'Lovelace')
     const { user, getLocation } = renderAt('/contacts')
 
     await openNewAndSave(user, 'Ada', 'Lovelace')
     await screen.findByRole('button', { name: 'Saving…' })
 
     expect(getLocation().pathname).toBe('/contacts/new')
-    expect(screen.queryByText(/created\./)).not.toBeInTheDocument()
+    expect(notifications()).toBeEmptyDOMElement()
     release()
-    expect(await screen.findByText('Contact "Ada Lovelace" created.')).toBeInTheDocument()
+    await findConfirmation('Contact "Ada Lovelace" created.')
+    expect(getLocation().pathname).toBe(`/contacts/${NEW_ID}`)
   })
 })
 
 describe('Create contact page: the list is fetched again after a create', () => {
-  it('shows the loading state, not a stale table, while the second GET is held, then the new row [AC-046]', async () => {
+  it('fetches the list again after a create, showing loading rather than a stale table [AC-053]', async () => {
     const second = deferred()
     let calls = 0
     const babbage = aContact({ firstName: 'Charles', lastName: 'Babbage' })
@@ -321,71 +344,29 @@ describe('Create contact page: the list is fetched again after a create', () => 
         return HttpResponse.json(contactsPage([babbage, lovelace]))
       }),
     )
+    serveCreated('Ada', 'Lovelace')
     const { user, requests } = renderAt('/contacts')
     expect(await screen.findByText(/Babbage/)).toBeInTheDocument()
 
     await openNewAndSave(user, 'Ada', 'Lovelace')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Ada Lovelace' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Contacts' }))
 
-    expect(await screen.findByText('Contact "Ada Lovelace" created.')).toBeInTheDocument()
     expect(await screen.findByText('Loading contacts…')).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent(
+      'Loading contacts…',
+    )
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     expect(screen.queryByText(/Babbage/)).not.toBeInTheDocument()
 
     second.resolve()
 
-    expect(await screen.findByText(/Lovelace/, { selector: 'td' })).toBeInTheDocument()
+    expect(await screen.findByRole('cell', { name: /Lovelace/ })).toBeInTheDocument()
     expect(screen.getByText(/Babbage/)).toBeInTheDocument()
     expect(listGets(requests)).toHaveLength(2)
   })
-})
-
-/** Navigates to /contacts carrying arbitrary history state, which `route` cannot express. */
-function GoToListWithState({ state }: { state: unknown }) {
-  const navigate = useNavigate()
-  useEffect(() => {
-    navigate('/contacts', { state, replace: true })
-  }, [navigate, state])
-  return null
-}
-
-describe('Contacts list: the confirmation state is read defensively', () => {
-  it('shows the confirmation for well-formed state (proves the harness) [AC-045]', async () => {
-    renderAt(
-      '/contacts',
-      <>
-        <GoToListWithState state={{ createdContactName: 'Ada Lovelace' }} />
-        <App />
-      </>,
-    )
-
-    expect(await screen.findByText('Contact "Ada Lovelace" created.')).toBeInTheDocument()
-  })
-
-  it.each([
-    ['a string', 'Contact created'],
-    ['a number', 42],
-    ['null', null],
-    ['an empty object', {}],
-    ['an array', ['Ada']],
-    ['a non-string name', { createdContactName: 5 }],
-    ['a null name', { createdContactName: null }],
-    ['an object name', { createdContactName: { first: 'Ada' } }],
-  ])(
-    'shows no confirmation and still renders the list for %s as state [AC-045]',
-    async (_label, state) => {
-      renderAt(
-        '/contacts',
-        <>
-          <GoToListWithState state={state} />
-          <App />
-        </>,
-      )
-
-      expect(await screen.findByText('No contacts yet.', { exact: false })).toBeInTheDocument()
-      expect(screen.getByRole('heading', { level: 1, name: 'Contacts' })).toBeInTheDocument()
-      expect(screen.queryByText(/created\./)).not.toBeInTheDocument()
-    },
-  )
 })
 
 const LAST_LONG = 'Must be 100 characters or fewer.'
@@ -733,6 +714,54 @@ describe('Create contact page: repeated unknown-key messages', () => {
 
 const SAVE_FAILED = "The contact couldn't be saved. Try again."
 
+describe('Create contact page: Cancel while saving', () => {
+  function cancel() {
+    return screen.getByRole('link', { name: 'Cancel' })
+  }
+
+  function isDisabled(el: HTMLElement) {
+    return el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('disabled')
+  }
+
+  it('disables Cancel while the POST is held and stays on the create page when it is clicked [AC-051]', async () => {
+    const { release } = holdCreate()
+    const { user, getLocation } = renderCreatePage()
+    await fill(user, 'First name', 'Ada')
+    await save(user)
+    await screen.findByRole('button', { name: 'Saving…' })
+
+    expect(isDisabled(cancel())).toBe(true)
+    await user.click(cancel())
+    await settle()
+
+    expect(getLocation().pathname).toBe('/contacts/new')
+    release()
+  })
+
+  it('enables Cancel again after a 500 and it leads to the contacts list [AC-051]', async () => {
+    const gate = deferred()
+    server.use(
+      http.post('/api/contacts', async () => {
+        await gate.promise
+        return problemJson(500)
+      }),
+    )
+    const { user, getLocation } = renderCreatePage()
+    await fill(user, 'First name', 'Ada')
+    await save(user)
+    await screen.findByRole('button', { name: 'Saving…' })
+    gate.resolve()
+    expect(await screen.findByRole('alert')).toHaveTextContent("The contact couldn't be saved.")
+
+    expect(isDisabled(cancel())).toBe(false)
+    await user.click(cancel())
+
+    await waitFor(() => {
+      expect(getLocation().pathname).toBe('/contacts')
+    })
+  })
+})
+
 describe('Create contact page: unexpected failure', () => {
   it.each([
     ['a 500 problem', () => problemJson(500, { title: 'Boom', detail: 'SECRET-DETAIL' })],
@@ -832,6 +861,7 @@ describe('Create contact page: resubmitting after a failure', () => {
         )
       }),
     )
+    serveContact(aContact({ id: NEW_ID, firstName: 'Ada', lastName: 'Lovelace' }))
     const { user, requests, getLocation } = renderCreatePage()
     await fillAllValid(user)
     await save(user)
@@ -840,7 +870,7 @@ describe('Create contact page: resubmitting after a failure', () => {
     await save(user)
 
     await findConfirmation('Contact "Ada Lovelace" created.')
-    expect(getLocation().pathname).toBe('/contacts')
+    expect(getLocation().pathname).toBe(`/contacts/${NEW_ID}`)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(posts(requests)).toHaveLength(2)
   })

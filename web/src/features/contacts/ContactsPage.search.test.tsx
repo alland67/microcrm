@@ -180,7 +180,9 @@ describe('Contacts list page: search', () => {
       expect(listGets(requests).some((r) => r.url.searchParams.get('search') === 'a')).toBe(true),
     )
     // While `a` is in flight the page shows loading, not the previous list's table.
-    expect(await screen.findByRole('status')).toHaveTextContent('Loading contacts…')
+    expect(await within(screen.getByRole('main')).findByRole('status')).toHaveTextContent(
+      'Loading contacts…',
+    )
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     await user.clear(box)
     await user.type(box, 'b{Enter}')
@@ -393,7 +395,7 @@ describe('Contacts list page: search', () => {
         await new Promise((r) => setTimeout(r, 100))
         expect(requests).toHaveLength(0)
         // A disabled query is pending but idle: a loading condition on isPending would show this.
-        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+        expect(within(screen.getByRole('main')).queryByRole('status')).not.toBeInTheDocument()
         expect(screen.queryByText('Loading contacts…')).not.toBeInTheDocument()
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
         expect(screen.queryByText('No contacts yet.', { exact: false })).not.toBeInTheDocument()
@@ -450,7 +452,7 @@ describe('Contacts list page: search', () => {
       await new Promise((r) => setTimeout(r, 100))
       expect(requests).toHaveLength(before)
       expect(screen.queryByRole('table')).not.toBeInTheDocument()
-      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(within(screen.getByRole('main')).queryByRole('status')).not.toBeInTheDocument()
     })
 
     it('sends a request for an address term of exactly 254 characters (boundary) [AC-049]', async () => {

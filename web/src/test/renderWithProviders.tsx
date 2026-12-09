@@ -2,11 +2,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, type RenderResult } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { useEffect, type ReactElement, type ReactNode } from 'react'
-import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router'
+import {
+  MemoryRouter,
+  parsePath,
+  useLocation,
+  useNavigate,
+  type NavigateFunction,
+} from 'react-router'
 
 type TestLocation = { pathname: string; search: string; state: unknown }
 
-type Options = { route?: string; queryClient?: QueryClient }
+type Options = { route?: string; routeState?: unknown; queryClient?: QueryClient }
 
 export type RenderWithProvidersResult = RenderResult & {
   user: UserEvent
@@ -39,11 +45,17 @@ export function renderWithProviders(
     return null
   }
 
+  // `routeState` becomes the initial entry's history state; a bare string route keeps the old shape.
+  const initialEntry =
+    options.routeState === undefined
+      ? (options.route ?? '/')
+      : { ...parsePath(options.route ?? '/'), state: options.routeState }
+
   const user = userEvent.setup()
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={[options.route ?? '/']}>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <Probe />
           {children}
         </MemoryRouter>

@@ -23,4 +23,23 @@ describe('renderWithProviders', () => {
     expect(screen.getByText('second:/contacts/new')).toBeInTheDocument()
     expect(getLocation().pathname).toBe('/contacts/new')
   })
+
+  it('exposes routeState as the initial history state through getLocation()', () => {
+    const { getLocation } = renderWithProviders(<Where label="here" />, {
+      route: '/contacts?search=ada',
+      routeState: { notice: 'Hi.' },
+    })
+
+    expect(getLocation()).toEqual({
+      pathname: '/contacts',
+      search: '?search=ada',
+      state: { notice: 'Hi.' },
+    })
+  })
+
+  it('has null state when no routeState is given', () => {
+    const { getLocation } = renderWithProviders(<Where label="here" />, { route: '/contacts' })
+
+    expect(getLocation().state).toBeNull()
+  })
 })

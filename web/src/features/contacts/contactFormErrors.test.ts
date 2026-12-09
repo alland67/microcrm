@@ -137,3 +137,57 @@ describe('toContactFormErrors: unexpected failures', () => {
     expect(JSON.stringify(toContactFormErrors(error))).not.toMatch(/SECRET/)
   })
 })
+
+describe('toContactFormErrors: update mode', () => {
+  const notFound = () =>
+    new ApiError({ kind: 'unexpected', status: 404, problem: { status: 404, title: 'Not Found' } })
+
+  it('maps a 404 to contactGone with no field or form errors [AC-044]', () => {
+    expect(toContactFormErrors(notFound(), 'update')).toEqual({
+      fields: {},
+      form: [],
+      contactGone: true,
+    })
+  })
+
+  it('still maps a 404 to the save-failed message in create mode and by default [AC-045]', () => {
+    const expected = { fields: {}, form: ["The contact couldn't be saved. Try again."] }
+    expect(toContactFormErrors(notFound(), 'create')).toEqual(expected)
+    expect(toContactFormErrors(notFound())).toEqual(expected)
+  })
+
+  it('maps a validation error the same in update mode, unknown keys to the form [AC-042]', () => {
+    const error = validation({ lastName: ['Required.'], nickname: ['Something odd.'] })
+    const expected = { fields: { lastName: 'Required.' }, form: ['Something odd.'] }
+    expect(toContactFormErrors(error, 'update')).toEqual(expected)
+    expect(toContactFormErrors(error, 'create')).toEqual(expected)
+  })
+
+  it('maps a conflict the same in update mode [AC-043]', () => {
+    const error = new ApiError({
+      kind: 'conflict',
+      status: 409,
+      problem: { status: 409, title: 'Conflict' },
+    })
+    const expected = { fields: { email: 'A contact with this email already exists.' }, form: [] }
+    expect(toContactFormErrors(error, 'update')).toEqual(expected)
+    expect(toContactFormErrors(error, 'create')).toEqual(expected)
+  })
+
+  it.each([
+    [
+      'a 500',
+      new ApiError({ kind: 'unexpected', status: 500, problem: { status: 500, title: 'Boom' } }),
+    ],
+    ['a network failure', new ApiError({ kind: 'unexpected', status: null })],
+    [
+      'a 400 without errors',
+      new ApiError({ kind: 'unexpected', status: 400, problem: { status: 400 } }),
+    ],
+    ['a plain Error', new Error('boom')],
+  ])('maps %s to the save-failed message in update mode [AC-045]', (_label, error) => {
+    const result = toContactFormErrors(error, 'update')
+    expect(result).toEqual({ fields: {}, form: ["The contact couldn't be saved. Try again."] })
+    expect(result).not.toHaveProperty('contactGone')
+  })
+})

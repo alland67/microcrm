@@ -98,6 +98,25 @@ describe('Contacts list page: request and table', () => {
     expect(cells).toEqual(['Cher', '', '', ''])
   })
 
+  it('shows each Name as a link to the contact named by its display name [AC-001]', async () => {
+    const ada = aContact({ firstName: 'Ada', lastName: 'Lovelace' })
+    const cher = aContact({ firstName: 'Cher', lastName: null })
+    listReturns(contactsPage([ada, cher]))
+
+    renderWithProviders(<App />, { route: '/contacts' })
+
+    const table = await screen.findByRole('table', { name: 'Contacts' })
+    const rows = within(table).getAllByRole('row').slice(1)
+    const adaLink = within(within(rows[0]).getAllByRole('cell')[0]).getByRole('link', {
+      name: 'Ada Lovelace',
+    })
+    expect(adaLink).toHaveAttribute('href', `/contacts/${ada.id}`)
+    const cherLink = within(within(rows[1]).getAllByRole('cell')[0]).getByRole('link', {
+      name: 'Cher',
+    })
+    expect(cherLink).toHaveAttribute('href', `/contacts/${cher.id}`)
+  })
+
   it('shows the total count from the API, plural [AC-007]', async () => {
     listReturns(contactsPage([aContact(), aContact()], { totalCount: 45 }))
 
@@ -145,7 +164,9 @@ describe('Contacts list page: loading, error with retry, empty', () => {
 
     renderWithProviders(<App />, { route: '/contacts' })
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Loading contacts…')
+    expect(await within(screen.getByRole('main')).findByRole('status')).toHaveTextContent(
+      'Loading contacts…',
+    )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByText('No contacts yet.')).not.toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
@@ -157,7 +178,7 @@ describe('Contacts list page: loading, error with retry, empty', () => {
 
     gate.resolve()
     expect(await screen.findByRole('table', { name: 'Contacts' })).toBeInTheDocument()
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('main')).queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('shows an alert with Try again, and no table or empty message, after a 500 [AC-009]', async () => {
@@ -170,7 +191,7 @@ describe('Contacts list page: loading, error with retry, empty', () => {
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     expect(screen.queryByText('No contacts yet.')).not.toBeInTheDocument()
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('main')).queryByRole('status')).not.toBeInTheDocument()
     // AC-012: the New contact link is shown after the list failed to load
     expect(screen.getByRole('link', { name: 'New contact' })).toHaveAttribute(
       'href',
@@ -208,7 +229,9 @@ describe('Contacts list page: loading, error with retry, empty', () => {
     const { user } = renderWithProviders(<App />, { route: '/contacts' })
     await user.click(await screen.findByRole('button', { name: 'Try again' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Loading contacts…')
+    expect(await within(screen.getByRole('main')).findByRole('status')).toHaveTextContent(
+      'Loading contacts…',
+    )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
 
@@ -250,7 +273,9 @@ describe('Contacts list page: loading, error with retry, empty', () => {
 
     await user.click(within(alert).getByRole('button', { name: 'Try again' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Loading contacts…')
+    expect(await within(screen.getByRole('main')).findByRole('status')).toHaveTextContent(
+      'Loading contacts…',
+    )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
     gate.resolve()

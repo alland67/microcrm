@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router'
+import { ErrorAlert } from '../../components/ErrorAlert'
 import fieldErrorStyles from '../../components/FieldError.module.css'
 import {
   CONTACT_FORM_FIELDS,
@@ -10,7 +11,7 @@ import {
   type ContactFormField,
   type ContactFormValues,
 } from './contactFormRules'
-import type { ContactFormServerErrors } from './contactFormErrors'
+import { CONTACT_GONE_MESSAGE, type ContactFormServerErrors } from './contactFormErrors'
 import styles from './ContactForm.module.css'
 
 type ContactFormProps = {
@@ -21,6 +22,8 @@ type ContactFormProps = {
   onSubmit: (values: ContactFormValues) => void
   /** Cancel link target. */
   cancelTo: string
+  /** Read once, on mount; later changes are ignored so a refetch never resets the form. */
+  initialValues?: ContactFormValues
 }
 
 const LABELS: Record<ContactFormField, string> = {
@@ -41,8 +44,14 @@ const EMPTY_VALUES: ContactFormValues = {
   notes: '',
 }
 
-export function ContactForm({ isSaving, serverErrors, onSubmit, cancelTo }: ContactFormProps) {
-  const [values, setValues] = useState<ContactFormValues>(EMPTY_VALUES)
+export function ContactForm({
+  isSaving,
+  serverErrors,
+  onSubmit,
+  cancelTo,
+  initialValues = EMPTY_VALUES,
+}: ContactFormProps) {
+  const [values, setValues] = useState<ContactFormValues>(initialValues)
   const [errors, setErrors] = useState<ContactFieldErrors>({})
   // Fields are only re-checked as they change once a submit has failed.
   const [hasFailedSubmit, setHasFailedSubmit] = useState(false)
@@ -130,7 +139,7 @@ export function ContactForm({ isSaving, serverErrors, onSubmit, cancelTo }: Cont
             {field === 'notes' ? (
               <textarea rows={5} {...common} />
             ) : (
-              <input type="text" {...common} />
+              <input type={field === 'email' ? 'email' : 'text'} {...common} />
             )}
             {error && (
               <p id={errorId} className={fieldErrorStyles.fieldError}>
@@ -141,17 +150,31 @@ export function ContactForm({ isSaving, serverErrors, onSubmit, cancelTo }: Cont
         )
       })}
       {!serverHidden && serverErrors && serverErrors.form.length > 0 && (
-        <div role="alert" className={fieldErrorStyles.fieldError}>
+        <ErrorAlert>
           {serverErrors.form.map((message, index) => (
             <p key={index}>{message}</p>
           ))}
-        </div>
+        </ErrorAlert>
+      )}
+      {!serverHidden && serverErrors?.contactGone && (
+        <ErrorAlert>
+          <p>{CONTACT_GONE_MESSAGE}</p>
+          <Link to="/contacts">Go to contacts</Link>
+        </ErrorAlert>
       )}
       <div className={styles.actions}>
         <button type="submit" disabled={isSaving}>
           {isSaving ? 'Saving…' : 'Save'}
         </button>
-        <Link to={cancelTo}>Cancel</Link>
+        <Link
+          to={cancelTo}
+          aria-disabled={isSaving ? 'true' : undefined}
+          onClick={(event) => {
+            if (isSaving) event.preventDefault()
+          }}
+        >
+          Cancel
+        </Link>
       </div>
     </form>
   )

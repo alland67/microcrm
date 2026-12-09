@@ -25,3 +25,10 @@
   align-items: center;
   gap: 1rem;
 }
+
+/* Cancel while saving: muted grey (about 7:1 on white) instead of opacity, so the text stays readable. */
+.actions a[aria-disabled='true'] {
+  color: #595959;
+  cursor: not-allowed;
+  text-decoration: none;
+}
