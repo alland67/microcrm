@@ -311,6 +311,17 @@ Paths below are relative to `web/src/`. `C/` = `web/src/features/contacts/`, `T/
   - **Likely source files:** `lib/queryClient.ts` (`refetchUnlessNotFound`), `C/useContacts.ts` (`useContact`), `T/useTodos.ts` (`useContactTodos`)
   - **Done when:** the ACs pass; both hooks set `refetchOnWindowFocus` and `refetchOnReconnect` to `refetchUnlessNotFound`; `shouldRetryQuery`, `createQueryClient()` and the page rendering rules are unchanged; no new dependency. Each of these mutants fails at least one test: applying the predicate to only one hook, to only one of the two options, or a predicate that returns `false` for any error. The suite, lint, typecheck, and build are green.
 
+- [x] T-22: Due date message names no format (owner finding, NFR-008 step 2; spec amended 2026-12-09) — done 2026-12-09: INVALID_DATE is `Must be a valid date.`; 1 new page test (badInput stub) + 3 rule tests updated; server 400 fixtures keep the API text (shown verbatim); review APPROVE
+  - **ACs:** AC-023
+  - **Depends on:** T-10 (add form), T-21
+  - **Tests (test-writer):** change only the expected client-side Due date message from `Must be a valid date in YYYY-MM-DD format.` to `Must be a valid date.`:
+    - `T/todoFormRules.test.ts` (`INVALID_DATE` constant) [AC-023]. (As built: the four `dueMessage` constants in `T/ContactTodosSection.add.test.tsx` are server 400 fixtures and keep the API text.)
+    - Leave `T/todoFormErrors.test.ts` unchanged: it proves a server 400 `dueDate` message is shown verbatim, and the API message stays `Must be a valid date in YYYY-MM-DD format.` (ADR-0006, ADR-0007).
+    - Add one test in `T/ContactTodosSection.add.test.tsx` (or extend an existing AC-023 test) asserting the old `YYYY-MM-DD` wording is not shown for a client-side rejection [AC-023].
+    - Expected RED: the changed assertions fail because the app still shows the old text.
+  - **Likely source files:** `lib/validationMessages.ts` (`INVALID_DATE`)
+  - **Done when:** AC-023 passes with the new message; server messages still shown verbatim; the suite, lint, typecheck, and build are green.
+
 ## FINAL (reviewer)
 FINAL review: APPROVE (2026-12-08; 571 web tests, 649 backend tests, lint, typecheck, build green). Only the owner's NFR-008 manual check is outstanding.
 - Full `TEST_CMD`, `LINT_CMD`, `TYPECHECK_CMD`, and `BUILD_CMD` pass.
@@ -321,7 +332,7 @@ FINAL review: APPROVE (2026-12-08; 571 web tests, 649 backend tests, lint, typec
   - spec 004 test edits are exactly the plan's items 1 to 7 (diff `web/src/features/contacts/*.test.tsx` against `main`). (as built: items 1 to 7 plus three owner-approved extras, listed in `specs/004-web-contacts-list-create/spec.md`, Implementation notes)
 - **NFR-008 manual check** against the real API (`DEV_API_CMD` + `DEV_WEB_CMD`), recorded in `review.md` (the owner runs it; not a CI gate). Merged on 2026-12-08 with the steps the task reviews added (T-10, T-14, T-15, T-19, T-20); identical to the FINAL review's checklist:
   - [ ] 1. **Create:** create a contact. You land on its page, and `Contact "…" created.` shows above the page content.
-  - [ ] 2. **Add to-dos:** add one to-do with a due date and one without. Type a partial due date (only the month, for example) and submit: `Must be a valid date in YYYY-MM-DD format.` shows under Due date, no browser bubble appears, and nothing is sent (Network tab). After a successful add, Title is empty and focused.
+  - [ ] 2. **Add to-dos:** add one to-do with a due date and one without. Type a partial due date (only the month, for example) and submit: `Must be a valid date.` shows under Due date (amended 2026-12-09, T-22), no browser bubble appears, and nothing is sent (Network tab). After a successful add, Title is empty and focused.
   - [ ] 3. **Complete and reopen:** complete and reopen a to-do. Done to-dos look different (struck through or muted). **Keyboard:** Tab to a checkbox and press Space; after the response, focus is back on that checkbox and the next Space toggles it again. **Gone:** delete a to-do through the API (`DELETE /api/todos/{id}`), then press Space on it: `This to-do no longer exists.` is announced and takes focus, Tab doesn't stop on the alert, and the item disappears.
   - [ ] 4. **Edit:** clear a field and save; it shows `Not set`. Save another contact's email; `A contact with this email already exists.` shows under Email. **Email (T-15):** type `  ada@example.com  ` with spaces around it, save, and confirm the stored email has no spaces (detail page and `GET /api/contacts/{id}`). Type `ada@` and save: the app's `Must be a valid email address.` shows under Email, no browser validation bubble appears, and nothing is sent. Repeat both on the create page.
   - [ ] 5. **Cancel while saving (AC-051):** throttle the network (DevTools, Slow 3G) and save. Cancel looks muted (grey, no underline, not-allowed cursor), and clicking it or pressing Enter on it doesn't leave the page.
@@ -356,7 +367,7 @@ FINAL review: APPROVE (2026-12-08; 571 web tests, 649 backend tests, lint, typec
 | AC-020 | T-10 | `T/ContactTodosSection.add.test.tsx` |
 | AC-021 | T-10 | `T/ContactTodosSection.add.test.tsx`, `T/todoFormRules.test.ts` |
 | AC-022 | T-10 | `T/ContactTodosSection.add.test.tsx`, `T/todoFormRules.test.ts` |
-| AC-023 | T-10 (+ NFR-008 manual for a partial entry, Q5) | `T/todoFormRules.test.ts` |
+| AC-023 | T-10, T-22 (message wording) (+ NFR-008 manual for a partial entry, Q5) | `T/todoFormRules.test.ts`, `T/ContactTodosSection.add.test.tsx` |
 | AC-024 | T-11 | `T/ContactTodosSection.add.test.tsx`, `T/todoFormRules.test.ts` |
 | AC-025 | T-11 | `T/ContactTodosSection.add.test.tsx` |
 | AC-026 | T-11 | `T/ContactTodosSection.add.test.tsx` |

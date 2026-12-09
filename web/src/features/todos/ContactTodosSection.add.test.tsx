@@ -123,6 +123,23 @@ describe('ContactTodosSection: add form client validation', () => {
     expect(posts(requests)).toHaveLength(0)
   })
 
+  it('rejects an incomplete Due date with "Must be a valid date." and never shows YYYY-MM-DD, sending no POST [AC-023]', async () => {
+    const { user } = await renderEmptyDetail()
+    const requests = recordRequests()
+    const due = screen.getByLabelText('Due date')
+    // jsdom cannot hold a partial date entry, so report what a browser would.
+    Object.defineProperty(due, 'validity', { value: { badInput: true }, configurable: true })
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Call back')
+
+    await user.click(screen.getByRole('button', { name: 'Add to-do' }))
+
+    expect(await screen.findByText('Must be a valid date.')).toBeInTheDocument()
+    expect(due).toHaveAccessibleDescription('Must be a valid date.')
+    expect(due).toHaveAttribute('aria-invalid', 'true')
+    expect(document.body).not.toHaveTextContent('YYYY-MM-DD')
+    expect(posts(requests)).toHaveLength(0)
+  })
+
   it('moves focus to Title after a submit blocked by a Title error [AC-030]', async () => {
     const { user } = await renderEmptyDetail()
     const button = screen.getByRole('button', { name: 'Add to-do' })

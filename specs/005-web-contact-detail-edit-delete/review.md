@@ -1094,3 +1094,32 @@ Other open optional nits from the task reviews, all carried as follow-ups, none 
 | 3 | Nit | documenter | plan.md:36, 37, 76, 199-202, 292, 403; ADR-0011; tasks.md FINAL | Plan and ADR wording differs from the as-built code (items c and d, `TodoItemProps`, the layout effect), and the NFR-008 list in tasks.md lacks the steps added above. | Update during /document. |
 
 No Blocking findings. The owner's NFR-008 manual check is still outstanding and should be recorded in this file before the spec is marked Done.
+
+## T-22: 2026-12-09: APPROVE
+
+Scope: AC-023 as amended by the owner on 2026-12-09 (client-side Due date message `Must be a valid date.`). Reviewed the uncommitted diff: `spec.md`, `tasks.md`, `web/src/lib/validationMessages.ts`, `web/src/features/todos/todoFormRules.test.ts`, `web/src/features/todos/ContactTodosSection.add.test.tsx`.
+
+**Checks:** web tests pass (572/572, was 571; +1 new) · web lint pass (oxlint) · typecheck pass (`tsc -b`). Backend not touched (no `src/` or `tests/` changes), so `dotnet test` / `dotnet format` were not re-run.
+
+**AC coverage:**
+| AC | Test(s) | Adequate? |
+|---|---|---|
+| AC-023 | `todoFormRules.test.ts`: `INVALID_DATE` now `Must be a valid date.` (badInput blank, calendar-impossible, both-errors cases); `ContactTodosSection.add.test.tsx:126` new page-level test: incomplete entry (stubbed `validity.badInput`) shows `Must be a valid date.` as Due date's description, `aria-invalid`, no `YYYY-MM-DD` anywhere in the body, no POST | yes. Reverting `INVALID_DATE` fails both files (`findByText` is an exact full-string match, plus the body `YYYY-MM-DD` check). Removing the stub makes the form submit (blank date, no badInput) and the test fails on the POST count, so the stub is load-bearing and exercises the real `fieldRefs.current.dueDate.validity.badInput` read in `AddTodoForm.tsx:43`. |
+| AC-023 (server verbatim) | `ContactTodosSection.add.test.tsx:399, 497, 517, 600` and `todoFormErrors.test.ts:30-36` keep the real API text `Must be a valid date in YYYY-MM-DD format.` (matches `src/MicroCrm.Api/Features/Todos/TodoInput.cs:47`) | yes, and stronger than before: client and server texts now differ, so these tests now prove the server message is shown verbatim rather than coincidentally matching the client text. |
+
+Verified:
+- Production change is one constant (`validationMessages.ts:10`); the only consumer is `todoFormRules.ts:44,46`. Contacts forms don't use `INVALID_DATE`.
+- The new text follows ADR-0006 style (sentence case, ends with a period, no field name).
+- No test was weakened or removed; the only edits to existing tests are the `INVALID_DATE` constant (spec change, owner-approved). The four `dueMessage` constants in `ContactTodosSection.add.test.tsx` are MSW server fixtures and were correctly left unchanged.
+- The `Object.defineProperty(due, 'validity', …)` stub is `configurable`, on the instance only, and the element is discarded at unmount, so it can't leak into other tests. Only `badInput` is read by the code under test.
+- Spec amendment is recorded (Amended line, Messages list, AC-023, NFR-008); tasks.md NFR-008 step 2 and the traceability row are updated.
+
+**Findings:**
+| # | Severity | Owner | Location | Issue | Expected fix |
+|---|---|---|---|---|---|
+| 1 | Nit | planner / documenter | specs/005-web-contact-detail-edit-delete/tasks.md (T-22, first Tests bullet) | Says to change "the four `dueMessage` constants in `T/ContactTodosSection.add.test.tsx`", but those four are server 400 fixtures that must keep the API text (as the next bullet and AC-023's amendment say). The test-writer did the right thing; the task text is self-contradictory. Also T-22 is still `[~]`. | Reword to "leave the four server-fixture `dueMessage` constants unchanged" and tick T-22 when committed. |
+| 2 | Should-fix (docs follow-up) | documenter | CHANGELOG.md:12 | The spec 005 entry says an incomplete date is rejected with `Must be a valid date in YYYY-MM-DD format.`, which is now wrong for the client. | Change to `Must be a valid date.` (note the API message is unchanged). |
+| 3 | Should-fix (docs follow-up) | documenter | docs/conventions.md:74; docs/adr/0006-validation-message-style.md (Consequences) | conventions.md describes `lib/validationMessages.ts` as "the ADR-0006 texts, once"; the web client's date text now intentionally differs from the ADR-0006 canonical API message. ADR-0006's table is the API contract and stays as is. | Add a note in ADR-0006 Consequences (amendment 2026-12-09, spec 005 T-22) and in conventions.md Frontend: the web client's own date check says `Must be a valid date.` because the native picker shows the locale format; server messages are still shown verbatim. conventions.md:19 (API Errors row) and ADR-0007 stay unchanged. |
+| 4 | Nit (docs follow-up) | documenter | specs/005-web-contact-detail-edit-delete/plan.md:263; this file's T-10/FINAL AC-023 rows (e.g. line 992) | The plan snippet shows the old `INVALID_DATE` value; the earlier AC-023 coverage rows say page-level coverage isn't possible in jsdom, which T-22's stub now provides for the message. | As-built note in plan.md; no edit to earlier review sections needed. |
+
+No Blocking findings. NFR-008 step 2 (real browser, partial date) still needs the owner's manual check with the new text.

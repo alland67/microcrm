@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isValidDateOnly, toCreateTodoRequest, validateTodoForm } from './todoFormRules'
 
 const REQUIRED = 'Required.'
-const INVALID_DATE = 'Must be a valid date in YYYY-MM-DD format.'
+const INVALID_DATE = 'Must be a valid date.'
 const TOO_LONG = 'Must be 200 characters or fewer.'
 
 describe('validateTodoForm: title', () => {
